@@ -5,7 +5,6 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { AppLayout } from '../../app/layout';
 import { OverviewPage } from '../../pages/OverviewPage';
-import { RepoNotesPage } from '../../pages/RepoNotesPage';
 
 const MOCK_HEALTH = {
   status: 'ok',
@@ -46,7 +45,6 @@ describe('AppShell', () => {
           <Routes>
             <Route path="/" element={<AppLayout />}>
               <Route index element={<OverviewPage />} />
-              <Route path="repo-notes" element={<RepoNotesPage />} />
             </Route>
           </Routes>
         </MemoryRouter>
@@ -64,6 +62,7 @@ describe('AppShell', () => {
       expect(screen.getByText('All engines ready')).toBeInTheDocument();
     });
 
+    expect(document.documentElement.getAttribute('data-theme')).toBe('light');
     const toggle = screen.getByRole('button', { name: /switch to dark mode/i });
     await userEvent.click(toggle);
     expect(document.documentElement.getAttribute('data-theme')).toBe('dark');
