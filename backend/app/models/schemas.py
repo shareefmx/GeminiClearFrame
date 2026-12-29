@@ -1,0 +1,63 @@
+from datetime import datetime
+from typing import Literal
+
+from pydantic import BaseModel, Field
+
+
+class ErrorResponse(BaseModel):
+    code: str
+    message: str
+    hint: str
+
+
+class ToolStatus(BaseModel):
+    available: bool
+    version: str | None = None
+    detail: str | None = None
+
+
+class StorageStatus(BaseModel):
+    ready: bool
+    uploads_bytes: int = 0
+    outputs_bytes: int = 0
+    retained_hours: int = 24
+
+
+class HealthResponse(BaseModel):
+    status: Literal["ok", "degraded"]
+    app: str
+    subtitle: str
+    version: str
+    c2pa: ToolStatus
+    exiftool: ToolStatus
+    ffprobe: ToolStatus
+    storage: StorageStatus
+
+
+EvidenceSource = Literal["c2pa", "iptc", "xmp", "exif", "png", "video", "visible_watermark"]
+EvidenceStrength = Literal["signed", "unsigned"]
+VerdictType = Literal[
+    "could_not_verify",
+    "ai_generated",
+    "ai_edited",
+    "likely_ai_generated",
+    "no_markers_found",
+]
+JobStatus = Literal["queued", "running", "completed", "failed"]
+EventLevel = Literal["info", "success", "warning", "error"]
+
+
+class EvidenceItem(BaseModel):
+    source: EvidenceSource
+    field: str
+    value: str
+    strength: EvidenceStrength
+
+
+class EventItem(BaseModel):
+    seq: int
+    time: datetime
+    level: EventLevel
+    step: str
+    message: str
+    progress: int = Field(ge=0, le=100)
