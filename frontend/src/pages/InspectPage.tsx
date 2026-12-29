@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from '@tanstack/react-query';
-import { Terminal } from 'lucide-react';
+import { Download, Terminal } from 'lucide-react';
 import { useEffect, useState } from 'react';
 import { useSearchParams } from 'react-router-dom';
 import { Button } from '../components/Button';
@@ -85,10 +85,22 @@ export function InspectPage() {
           </p>
         </div>
         {activeJobId && (
-          <Button onClick={() => setShowLog((prev) => !prev)}>
-            <Terminal size={15} aria-hidden="true" />
-            <span>{showLog ? 'Hide log' : 'Show log'}</span>
-          </Button>
+          <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+            {job?.status === 'completed' && (
+              <a
+                href={`/api/jobs/${encodeURIComponent(activeJobId)}/report`}
+                download
+                className="btn"
+              >
+                <Download size={15} aria-hidden="true" />
+                <span>Export JSON report</span>
+              </a>
+            )}
+            <Button onClick={() => setShowLog((prev) => !prev)}>
+              <Terminal size={15} aria-hidden="true" />
+              <span>{showLog ? 'Hide log' : 'Show log'}</span>
+            </Button>
+          </div>
         )}
       </div>
 

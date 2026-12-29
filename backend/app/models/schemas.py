@@ -115,3 +115,47 @@ class JobDetailResponse(BaseModel):
     watermark: WatermarkSummarySchema | None = None
     has_output: bool = False
     error_message: str | None = None
+
+
+class HistoryItemSchema(BaseModel):
+    id: str
+    filename: str
+    mime: str
+    size: int
+    sha256: str
+    status: JobStatus
+    verdict: VerdictType | None = None
+    created_at: datetime
+    has_output: bool = False
+
+
+class HistoryStatsSchema(BaseModel):
+    total_inspected: int = 0
+    ai_generated: int = 0
+    ai_edited: int = 0
+    likely_ai_generated: int = 0
+    could_not_verify: int = 0
+    no_markers_found: int = 0
+
+
+class RecentActivitySchema(BaseModel):
+    job_id: str
+    filename: str
+    level: EventLevel
+    step: str
+    message: str
+    created_at: datetime
+
+
+class HistoryResponseSchema(BaseModel):
+    items: list[HistoryItemSchema]
+    total: int
+    page: int
+    page_size: int
+    stats: HistoryStatsSchema
+    recent_activity: list[RecentActivitySchema] = Field(default_factory=list)
+
+
+class DeleteJobResponseSchema(BaseModel):
+    deleted: bool
+    id: str

@@ -1,12 +1,16 @@
 import { z } from 'zod';
 import {
+  DeleteJobResponseSchema,
   ErrorResponseSchema,
   HealthResponseSchema,
+  HistoryResponseSchema,
   InspectResponseSchema,
   JobDetailSchema,
   type ApiErrorBody,
   type HealthResponse,
+  type HistoryResponse,
   type JobDetail,
+  type VerdictType,
 } from './schemas';
 
 export class ApiClientError extends Error {
@@ -73,4 +77,35 @@ export async function uploadMedia(file: File): Promise<{ jobId: string }> {
 
 export function fetchJob(jobId: string): Promise<JobDetail> {
   return apiFetch(`/api/jobs/${encodeURIComponent(jobId)}`, JobDetailSchema);
+}
+
+export interface HistoryQueryParams {
+  search?: string;
+  verdict?: VerdictType | '';
+  date_from?: string;
+  date_to?: string;
+  sort_by?: 'created_at' | 'filename' | 'size' | 'verdict';
+  sort_dir?: 'asc' | 'desc';
+  page?: number;
+  page_size?: number;
+}
+
+export function fetchHistory(params: HistoryQueryParams = {}): Promise<HistoryResponse> {
+  const qs = new URLSearchParams();
+  if (params.search) qs.set('search', params.search);
+  if (params.verdict) qs.set('verdict', params.verdict);
+  if (params.date_from) qs.set('date_from', params.date_from);
+  if (params.date_to) qs.set('date_to', params.date_to);
+  if (params.sort_by) qs.set('sort_by', params.sort_by);
+  if (params.sort_dir) qs.set('sort_dir', params.sort_dir);
+  if (params.page) qs.set('page', String(params.page));
+  if (params.page_size) qs.set('page_size', String(params.page_size));
+  const query = qs.toString();
+  return apiFetch(`/api/history${query ? `?${query}` : ''}`, HistoryResponseSchema);
+}
+
+export function deleteJob(jobId: string): Promise<{ deleted: boolean; id: string }> {
+  return apiFetch(`/api/jobs/${encodeURIComponent(jobId)}`, DeleteJobResponseSchema, {
+    method: 'DELETE',
+  });
 }

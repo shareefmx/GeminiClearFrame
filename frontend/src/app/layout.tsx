@@ -23,6 +23,17 @@ export function AppLayout() {
     applyTheme(theme);
   }, [theme]);
 
+  useEffect(() => {
+    const onThemeSync = (ev: Event) => {
+      const mode = (ev as CustomEvent<ThemeMode>).detail;
+      if (mode === 'light' || mode === 'dark') {
+        setTheme(mode);
+      }
+    };
+    window.addEventListener('provlog-theme-change', onThemeSync);
+    return () => window.removeEventListener('provlog-theme-change', onThemeSync);
+  }, []);
+
   const healthQuery = useQuery({
     queryKey: ['health'],
     queryFn: fetchHealth,
