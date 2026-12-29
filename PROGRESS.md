@@ -2,27 +2,21 @@
 
 ## Overall status
 
-- **Current phase:** Phase 1 — Scaffold, health check, app shell (verifying CI)
-- **Overall completion:** 15%
+- **Current phase:** Phase 2 — Upload, validation, storage (shipping PR)
+- **Overall completion:** 30%
 - **Last updated:** 2026-12-29
 
 ## Completed
 
-- Initial repository inspection (`main` contains `README.md`, `LICENSE`, `.gitignore`; draft PR #1 left untouched).
-- Local tooling verified: Python 3.12.14, Node v22.23.5, npm 10.9.9, ffprobe 9.1, ExifTool 13.68, GitHub CLI (`shareefmx`).
-- Phase 1 backend scaffold: FastAPI app (`backend/app/main.py`), settings/logging/structured errors (`backend/app/core/`), SQLite ORM & Alembic migration (`backend/app/models/db.py`, `backend/alembic/`), `/api/health` endpoint verifying `c2pa-python`, `exiftool`, `ffprobe`, and storage readiness.
-- Phase 1 backend tests: `tests/test_health.py` and `tests/test_db.py` (4/4 passed) + `ruff check` passed.
-- Phase 1 frontend scaffold: React + strict TypeScript + Vite + React Router + TanStack Query + Zod + CSS variables light/dark design system (`Sidebar`, `Topbar`, `Card`, `StatCard`, `Button`, `VerdictBadge`, `Modal`, and 6 pages).
-- Phase 1 frontend verification: ESLint, `tsc --noEmit`, Vitest (`AppShell.test.tsx` 1/1 passed), and Vite production build succeeded.
-- Baseline GitHub Actions CI workflow added (`.github/workflows/ci.yml`).
+- **Phase 1 (merged to `main`):** FastAPI scaffold, SQLite ORM & Alembic migration `0001_initial`, `GET /api/health` verifying `c2pa-python`, `exiftool`, `ffprobe`, and storage; React + strict TypeScript + Vite + TanStack Query + Zod + CSS variables light/dark shell; baseline `.github/workflows/ci.yml`.
+- **Phase 2:** Magic-byte validation (`validate.py`) for JPG/PNG/WebP/MP4/MOV + decompression-bomb check; streaming SHA-256 + randomized storage + path traversal containment + 24h retention purge (`storage.py`); `POST /api/inspect`, `GET /api/jobs/{id}`, `GET /api/jobs/{id}/media`; frontend Zod schemas, upload API client, and `Dropzone` component.
 
 ## In progress
 
-- Shipping Phase 1 PR (`feat/phase-1-scaffold`) and verifying GitHub Actions checks.
+- Verifying Phase 2 PR on GitHub Actions (`feat/phase-2-upload-storage`).
 
 ## Next
 
-- Phase 2: Upload endpoint, magic-byte validation, size limits, SHA-256 hashing, randomized local storage, and 24-hour retention cleanup.
 - Phase 3: C2PA reader & signature verification, ExifTool reader, ffprobe video reader, PNG generator parameter detector, visible Gemini/Veo watermark detector, and pure verdict engine with unit tests.
 - Phase 4: Real-time SSE event log, job runner, and 3-column Inspect page with watermark highlight overlay.
 - Phase 5: History search/filter/sort/pagination, JSON report export, Overview live stats, Repo Notes, Settings, and Help pages.
@@ -36,19 +30,19 @@
 | Frontend lint | Passed | `npm run lint` (0 errors) |
 | TypeScript | Passed | `npm run typecheck` (0 errors) |
 | Backend lint | Passed | `ruff check app tests` (0 errors) |
-| Backend tests | Passed | `pytest -v` (4 passed) |
-| Frontend tests | Passed | `vitest run` (1 passed) |
-| Integration tests | Pending | Starts in Phase 2/3 |
+| Backend tests | Passed | `pytest -v` (10 passed) |
+| Frontend tests | Passed | `vitest run` (2 passed) |
+| Integration tests | Passed | `test_upload_storage.py` (6 passed) |
 | E2E tests | Pending | Phase 7 |
 | Docker build | Pending | Phase 7 |
-| GitHub Actions | Pending | Running on Phase 1 PR |
+| GitHub Actions | Pending | PR #2 merged; Phase 2 PR opening |
 
 ## GitHub
 
-- **Branch:** `feat/phase-1-scaffold`
+- **Branch:** `feat/phase-2-upload-storage`
 - **Latest commit:** Pending commit
 - **Pull request:** Pending
-- **Merge status:** Pending
+- **Merge status:** Phase 1 PR #2 merged (`main` updated)
 
 ## Deployment
 
