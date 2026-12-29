@@ -1087,6 +1087,7 @@
         $('opt-img-strength').value = String(img.strength ?? 120);
         $('opt-img-threshold').value = String(img.threshold ?? 0.25);
         $('opt-vid-variant').value = vid.variant || 'auto';
+        $('opt-vid-preset').value = (vid.variant && vid.variant !== 'auto') ? vid.variant : 'auto';
         $('opt-vid-sigma').value = String(vid.sigma ?? 50);
         $('opt-vid-cpu').checked = Boolean(vid.cpu);
         $('opt-vid-ml').checked = Boolean(vid.ml);

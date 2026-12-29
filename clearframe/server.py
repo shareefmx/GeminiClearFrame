@@ -141,6 +141,18 @@ class VideoJobOptions(BaseModel):
     edit: EditOptions = Field(default_factory=EditOptions)
     metadata: MetadataFields = Field(default_factory=MetadataFields)
 
+    @model_validator(mode="after")
+    def _validate_regions(self) -> VideoJobOptions:
+        for field_name in ("region", "fallback_region"):
+            val = str(getattr(self, field_name) or "").strip()
+            setattr(self, field_name, val)
+            if val and not _REGION_RE.match(val):
+                raise ValueError(
+                    f"{field_name} must match 'x,y,w,h', 'br:auto', "
+                    "'br:mx,my,w,h', or 'br:auto,w,h'."
+                )
+        return self
+
 
 def sanitize_filename(raw: str | None) -> str:
     base = Path(raw or "upload").name
@@ -271,20 +283,17 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
             try:
                 payload["image"] = ImageJobOptions(**payload["image"]).model_dump()
             except ValidationError as exc:
-                raise HTTPException(status_code=400, detail=exc.errors()) from exc
+                raise HTTPException(status_code=400, detail=json.loads(exc.json())) from exc
         if "video" in payload and isinstance(payload["video"], dict):
-            region = str(payload["video"].get("region") or "").strip()
-            if region and not _REGION_RE.match(region):
-                raise HTTPException(status_code=400, detail="Invalid region format.")
             try:
                 payload["video"] = VideoJobOptions(**payload["video"]).model_dump()
             except ValidationError as exc:
-                raise HTTPException(status_code=400, detail=exc.errors()) from exc
+                raise HTTPException(status_code=400, detail=json.loads(exc.json())) from exc
         if "edit" in payload and isinstance(payload["edit"], dict):
             try:
                 payload["edit"] = EditOptions(**payload["edit"]).model_dump()
             except ValidationError as exc:
-                raise HTTPException(status_code=400, detail=exc.errors()) from exc
+                raise HTTPException(status_code=400, detail=json.loads(exc.json())) from exc
         updated = save_settings(payload, p)
         return {"settings": updated}
 
@@ -362,24 +371,6 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
                 except ValidationError as exc:
                     raise HTTPException(status_code=400, detail=str(exc)) from exc
             else:
-                region = str(raw_opts.get("region") or "").strip()
-                if region and not _REGION_RE.match(region):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=(
-                            "region must match 'x,y,w,h', 'br:auto', "
-                            "'br:mx,my,w,h', or 'br:auto,w,h'."
-                        ),
-                    )
-                fb_region = str(raw_opts.get("fallback_region") or "").strip()
-                if fb_region and not _REGION_RE.match(fb_region):
-                    raise HTTPException(
-                        status_code=400,
-                        detail=(
-                            "fallback_region must match 'x,y,w,h', 'br:auto', "
-                            "'br:mx,my,w,h', or 'br:auto,w,h'."
-                        ),
-                    )
                 try:
                     validated_opts = VideoJobOptions(**raw_opts).model_dump()
                 except ValidationError as exc:
