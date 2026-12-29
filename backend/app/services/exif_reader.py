@@ -251,9 +251,11 @@ def read_image_metadata(path: Path, settings: Settings, mime: str) -> MetadataAn
         lowered_k = chunk_key.lower()
         lowered_v = chunk_val.lower()
         if lowered_k in _PNG_GENERATOR_KEYS:
-            if lowered_k == "parameters" and (
-                "steps:" in lowered_v or "sampler:" in lowered_v or "cfg scale:" in lowered_v
-            ) or lowered_k in {"prompt", "workflow", "sd-metadata", "invokeai_metadata", "dream"}:
+            if (
+                lowered_k == "parameters"
+                and ("steps:" in lowered_v or "sampler:" in lowered_v or "cfg scale:" in lowered_v)
+                or lowered_k in {"prompt", "workflow", "sd-metadata", "invokeai_metadata", "dream"}
+            ):
                 add_evidence("png", chunk_key, chunk_val)
         elif any(kw in lowered_v for kw in _AI_SOFTWARE_KEYWORDS):
             add_evidence("png", chunk_key, chunk_val)

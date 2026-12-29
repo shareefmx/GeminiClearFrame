@@ -100,20 +100,26 @@ def evaluate_verdict(
             ):
                 ai_gen_evidence.append(item)
         elif (
-            item.source in {"iptc", "xmp"}
-            and _has_any(item.value, _AI_GEN_SOURCE_TYPES)
-            and not _has_any(item.value, _AI_EDIT_SOURCE_TYPES)
-        ) or item.source == "png" and item.field.lower() in {
-            "parameters",
-            "prompt",
-            "workflow",
-            "sd-metadata",
-            "invokeai_metadata",
-            "dream",
-        } or (
-            item.source in {"exif", "xmp", "video"}
-            and not _has_any(item.value, _AI_EDIT_SOURCE_TYPES)
-            and _has_any(item.value, _AI_GEN_KEYWORDS + _AI_GEN_SOURCE_TYPES)
+            (
+                item.source in {"iptc", "xmp"}
+                and _has_any(item.value, _AI_GEN_SOURCE_TYPES)
+                and not _has_any(item.value, _AI_EDIT_SOURCE_TYPES)
+            )
+            or item.source == "png"
+            and item.field.lower()
+            in {
+                "parameters",
+                "prompt",
+                "workflow",
+                "sd-metadata",
+                "invokeai_metadata",
+                "dream",
+            }
+            or (
+                item.source in {"exif", "xmp", "video"}
+                and not _has_any(item.value, _AI_EDIT_SOURCE_TYPES)
+                and _has_any(item.value, _AI_GEN_KEYWORDS + _AI_GEN_SOURCE_TYPES)
+            )
         ):
             ai_gen_evidence.append(item)
 
@@ -138,13 +144,18 @@ def evaluate_verdict(
     # Rule 3: AI edited
     ai_edit_evidence: list[EvidenceItem] = []
     for item in evidence:
-        if _has_any(item.value, _AI_EDIT_SOURCE_TYPES) or (
-            item.source == "c2pa"
-            and item.strength == "signed"
-            and "action" in item.field.lower()
-            and _has_any(item.value, ("edited", "inpainted", "outpainted", "placed", "filtered"))
-        ) or item.source in {"exif", "xmp"} and _has_any(
-            item.value, ("generative fill", "firefly")
+        if (
+            _has_any(item.value, _AI_EDIT_SOURCE_TYPES)
+            or (
+                item.source == "c2pa"
+                and item.strength == "signed"
+                and "action" in item.field.lower()
+                and _has_any(
+                    item.value, ("edited", "inpainted", "outpainted", "placed", "filtered")
+                )
+            )
+            or item.source in {"exif", "xmp"}
+            and _has_any(item.value, ("generative fill", "firefly"))
         ):
             ai_edit_evidence.append(item)
 
