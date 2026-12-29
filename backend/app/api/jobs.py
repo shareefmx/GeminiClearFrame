@@ -4,7 +4,7 @@ from collections.abc import AsyncGenerator
 from typing import Annotated
 
 from fastapi import APIRouter, Depends, Header, Query
-from fastapi.responses import FileResponse, StreamingResponse
+from fastapi.responses import FileResponse, JSONResponse, StreamingResponse
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -12,12 +12,14 @@ from app.core.errors import AppError
 from app.models.db import Job, JobEvent, get_db, get_session_factory
 from app.models.schemas import (
     C2paSummarySchema,
+    DeleteJobResponseSchema,
     EventItem,
     EvidenceItem,
     JobDetailResponse,
     WatermarkSummarySchema,
 )
-from app.services.storage import resolve_upload_path
+from app.services.storage import delete_job_files, resolve_upload_path
+from app.services.verdict import NO_MARKERS_DISCLAIMER
 
 router = APIRouter(tags=["jobs"])
 
@@ -178,3 +180,60 @@ def get_job_media(
         media_type=job.mime,
         headers={"X-Content-Type-Options": "nosniff"},
     )
+
+
+@router.get("/jobs/{job_id}/report")
+def export_job_report(
+    job_id: str,
+    db: Annotated[Session, Depends(get_db)],
+) -> JSONResponse:
+    detail = get_job(job_id=job_id, db=db)
+    safe_base = "".join(c if c.isalnum() or c in "._-" else "_" for c in detail.filename)
+    report = {
+        "schema_version": "1.0",
+        "job": {
+            "id": detail.id,
+            "filename": detail.filename,
+            "mime": detail.mime,
+            "size": detail.size,
+            "sha256": detail.sha256,
+            "status": detail.status,
+            "created_at": detail.created_at.isoformat(),
+        },
+        "verdict": detail.verdict,
+        "explanation": detail.explanation,
+        "limitations_notice": NO_MARKERS_DISCLAIMER,
+        "c2pa": detail.c2pa.model_dump() if detail.c2pa else None,
+        "watermark": detail.watermark.model_dump() if detail.watermark else None,
+        "evidence": [item.model_dump() for item in detail.evidence],
+        "metadata": detail.metadata,
+        "events": [json.loads(ev.model_dump_json()) for ev in detail.events],
+    }
+    return JSONResponse(
+        content=report,
+        headers={
+            "Content-Disposition": f'attachment; filename="{safe_base}_report.json"',
+            "X-Content-Type-Options": "nosniff",
+        },
+    )
+
+
+@router.delete("/jobs/{job_id}", response_model=DeleteJobResponseSchema)
+def delete_job(
+    job_id: str,
+    settings: Annotated[Settings, Depends(get_settings)],
+    db: Annotated[Session, Depends(get_db)],
+) -> DeleteJobResponseSchema:
+    job = db.get(Job, job_id)
+    if job is None:
+        raise AppError(
+            code="JOB_NOT_FOUND",
+            message=f"Inspection job '{job_id}' was not found.",
+            hint="It may already have been deleted.",
+            status_code=404,
+        )
+
+    delete_job_files(settings, job)
+    db.delete(job)
+    db.commit()
+    return DeleteJobResponseSchema(deleted=True, id=job_id)
