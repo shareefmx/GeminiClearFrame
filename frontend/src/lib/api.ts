@@ -2,8 +2,11 @@ import { z } from 'zod';
 import {
   ErrorResponseSchema,
   HealthResponseSchema,
+  InspectResponseSchema,
+  JobDetailSchema,
   type ApiErrorBody,
   type HealthResponse,
+  type JobDetail,
 } from './schemas';
 
 export class ApiClientError extends Error {
@@ -57,4 +60,17 @@ export async function apiFetch<T>(
 
 export function fetchHealth(): Promise<HealthResponse> {
   return apiFetch('/api/health', HealthResponseSchema);
+}
+
+export async function uploadMedia(file: File): Promise<{ jobId: string }> {
+  const form = new FormData();
+  form.append('file', file);
+  return apiFetch('/api/inspect', InspectResponseSchema, {
+    method: 'POST',
+    body: form,
+  });
+}
+
+export function fetchJob(jobId: string): Promise<JobDetail> {
+  return apiFetch(`/api/jobs/${encodeURIComponent(jobId)}`, JobDetailSchema);
 }
