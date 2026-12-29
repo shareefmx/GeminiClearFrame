@@ -12,13 +12,16 @@ from app.core.errors import AppError
 from app.models.db import Job, JobEvent, get_db, get_session_factory
 from app.models.schemas import (
     C2paSummarySchema,
+    CleanRequest,
+    CleanResponse,
     DeleteJobResponseSchema,
     EventItem,
     EvidenceItem,
     JobDetailResponse,
     WatermarkSummarySchema,
 )
-from app.services.storage import delete_job_files, resolve_upload_path
+from app.services.cleanup import clean_job_metadata
+from app.services.storage import delete_job_files, resolve_output_path, resolve_upload_path
 from app.services.verdict import NO_MARKERS_DISCLAIMER
 
 router = APIRouter(tags=["jobs"])
@@ -237,3 +240,52 @@ def delete_job(
     db.delete(job)
     db.commit()
     return DeleteJobResponseSchema(deleted=True, id=job_id)
+
+
+@router.post("/jobs/{job_id}/clean", response_model=CleanResponse)
+def clean_job(
+    job_id: str,
+    payload: CleanRequest,
+    settings: Annotated[Settings, Depends(get_settings)],
+    db: Annotated[Session, Depends(get_db)],
+) -> CleanResponse:
+    return clean_job_metadata(
+        job_id=job_id,
+        categories=payload.remove,
+        settings=settings,
+        db=db,
+    )
+
+
+@router.get("/jobs/{job_id}/download")
+def download_cleaned_job(
+    job_id: str,
+    settings: Annotated[Settings, Depends(get_settings)],
+    db: Annotated[Session, Depends(get_db)],
+) -> FileResponse:
+    job = db.get(Job, job_id)
+    if job is None or not job.outputs:
+        raise AppError(
+            code="OUTPUT_NOT_FOUND",
+            message="No verified cleaned output exists for this job.",
+            hint="Run privacy cleanup on an eligible non-C2PA file first.",
+            status_code=404,
+        )
+
+    latest = job.outputs[-1]
+    out_path = resolve_output_path(settings, latest.path)
+    if not out_path.exists():
+        raise AppError(
+            code="OUTPUT_NOT_FOUND",
+            message="Cleaned output file is no longer available on disk.",
+            hint="Run privacy cleanup again to regenerate the file.",
+            status_code=404,
+        )
+
+    safe_name = "".join(c if c.isalnum() or c in "._-" else "_" for c in job.filename)
+    return FileResponse(
+        path=out_path,
+        media_type=job.mime,
+        filename=f"cleaned_{safe_name}",
+        headers={"X-Content-Type-Options": "nosniff"},
+    )
