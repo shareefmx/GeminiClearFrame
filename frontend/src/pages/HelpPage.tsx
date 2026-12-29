@@ -39,7 +39,7 @@ export function HelpPage() {
           <p style={{ marginTop: 0 }}>
             <strong>C2PA (Content Credentials):</strong> Cryptographically signed assertions linking a
             file&apos;s hash to its creator or editing actions. Valid C2PA evidence is shown as{' '}
-            <strong>Signed</strong>. If bytes or signatures are altered, ProvenanceDesk reports{' '}
+            <strong>Signed</strong>. If bytes or signatures are altered, ProvLog reports{' '}
             <strong>Could not verify</strong>.
           </p>
           <p style={{ marginBottom: 0 }}>
@@ -79,14 +79,14 @@ export function HelpPage() {
             Cleanup writes a brand-new copy and strips only an explicit allowlist of GPS coordinates,
             camera/device serial numbers, and owner name/contact tags. Files with any C2PA manifest
             are rejected with <code>409 Conflict</code> because modifying a C2PA file invalidates its
-            signature. After stripping, ProvenanceDesk re-reads both files and deletes the copy if any
+            signature. After stripping, ProvLog re-reads both files and deletes the copy if any
             AI provenance differs.
           </p>
         </Card>
 
         <Card title="Detection Limitations">
           <p style={{ margin: 0, color: 'var(--muted)' }}>
-            ProvenanceDesk does not attempt statistical AI pixel classifiers (which suffer high false
+            ProvLog does not attempt statistical AI pixel classifiers (which suffer high false
             positives) and does not detect or remove invisible watermarks such as SynthID.
           </p>
         </Card>

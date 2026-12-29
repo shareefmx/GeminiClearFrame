@@ -25,7 +25,7 @@ def test_health_endpoint_returns_real_tool_status(tmp_path: Path) -> None:
     assert resp.status_code == 200
     payload = resp.json()
 
-    assert payload["app"] == "ProvenanceDesk"
+    assert payload["app"] == "ProvLog"
     assert payload["subtitle"] == "Media Inspector"
     assert payload["status"] in {"ok", "degraded"}
     assert payload["c2pa"]["available"] is True

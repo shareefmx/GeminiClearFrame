@@ -38,7 +38,7 @@ Image.new("RGB", (80, 80), (140, 110, 70)).save(${JSON.stringify(camJpg)}, "JPEG
   return { aiPng, camJpg };
 }
 
-test.describe('ProvenanceDesk E2E workflows', () => {
+test.describe('ProvLog E2E workflows', () => {
   let tmpDir: string;
   let aiPng: string;
   let camJpg: string;

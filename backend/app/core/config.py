@@ -12,7 +12,7 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "ProvenanceDesk"
+    app_name: str = "ProvLog"
     app_subtitle: str = "Media Inspector"
     app_version: str = "0.1.0"
 

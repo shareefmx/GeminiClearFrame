@@ -37,7 +37,7 @@ export function Sidebar({ theme, onToggleTheme, health, healthError }: SidebarPr
           <ShieldCheck size={20} />
         </div>
         <div className="brand-copy">
-          <span className="brand-title">ProvenanceDesk</span>
+          <span className="brand-title">ProvLog</span>
           <span className="brand-subtitle">Media Inspector</span>
         </div>
       </div>

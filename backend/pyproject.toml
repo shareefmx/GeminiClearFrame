@@ -1,7 +1,7 @@
 [project]
-name = "provenancedesk-backend"
+name = "provlog-backend"
 version = "0.1.0"
-description = "ProvenanceDesk backend API for media provenance inspection and privacy cleanup"
+description = "ProvLog backend API for media provenance inspection and privacy cleanup"
 requires-python = ">=3.12"
 
 [tool.ruff]

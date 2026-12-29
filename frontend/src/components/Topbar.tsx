@@ -28,7 +28,7 @@ export function Topbar({ pageTitle, health, isLoading, isError }: TopbarProps) {
   return (
     <header className="topbar">
       <nav className="breadcrumb" aria-label="Breadcrumb">
-        <span>ProvenanceDesk</span>
+        <span>ProvLog</span>
         <ChevronRight size={14} aria-hidden="true" />
         <span className="breadcrumb-current">{pageTitle}</span>
       </nav>

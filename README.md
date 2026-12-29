@@ -1,42 +1,42 @@
-# ProvenanceDesk — Media Inspector (`ProvLog`)
+# ProvLog
 
-ProvenanceDesk is a local-first web application that inspects images and videos for AI-generation provenance markers, explains the cryptographic and metadata evidence behind each verdict, highlights visible Gemini/Veo corner marks in read-only mode, and removes selected personal metadata into a verified separate copy.
+See what an image or video says about where it came from.
 
-## Non-Negotiable Principles
+ProvLog checks files for AI provenance markers, shows the evidence behind each verdict, highlights visible Gemini and Veo watermarks without altering pixels, logs every step live over Server-Sent Events, and removes selected personal metadata into a verified separate copy.
 
-1. **Provenance Preservation:** Never remove, edit, or hide C2PA manifests, IPTC `DigitalSourceType`, AI-related XMP/EXIF/container tags, PNG generator parameters, or visible/invisible watermarks (including SynthID).
-2. **Original File Protection:** Original uploaded files are never overwritten. Privacy cleanup writes a new copy, re-reads both files to verify AI evidence is unchanged, and deletes the output copy if verification fails.
-3. **Honest Detection:** Absence of AI markers is **never** proof that a file is human-made. Every no-marker verdict and report states: *"No AI markers found. This does not prove that the file is not AI-generated."*
-4. **Local Processing:** Uploaded media is processed locally and is never sent to external AI APIs.
+## Features
+- **Inspect** JPG, PNG, WebP, MP4, and MOV files (validated by magic bytes) for C2PA manifests, IPTC `DigitalSourceType`, XMP, EXIF, PNG generator text chunks, and video container metadata.
+- **Highlight** visible Gemini and Veo corner watermarks using read-only bottom-right template matching without modifying original pixels.
+- **Explain** each verdict with its supporting evidence, distinguishing cryptographically signed C2PA assertions from unsigned metadata editable by anyone.
+- **Clean** allowlisted GPS coordinates, device/camera serial numbers, and owner name/contact details into a new copy while keeping AI provenance intact (and refusing edits on C2PA-signed files with `409 Conflict`).
+- **Track** jobs with a live SSE log terminal, searchable/sortable/paginated history, and JSON report exports.
 
-## Supported Media & Detection Signals
+## Verdicts
+| Verdict | Meaning |
+|---|---|
+| `ai_generated` (AI generated) | C2PA or IPTC `trainedAlgorithmicMedia`, PNG generator parameters, or explicit AI generator tags |
+| `ai_edited` (AI edited) | `compositeWithTrainedAlgorithmicMedia` or signed AI editing actions |
+| `likely_ai_generated` (Likely AI generated) | Only a visible Gemini or Veo corner watermark was matched (unsigned visual indication) |
+| `could_not_verify` (Could not verify) | C2PA content credentials are present, but signature or hash validation failed |
+| `no_markers_found` (No AI markers found) | Nothing detected. This does **not** prove the file is human-made |
 
-- **Formats (validated by magic bytes):** JPG/JPEG (≤ 25 MB), PNG (≤ 25 MB), WebP (≤ 25 MB), MP4 (≤ 500 MB), MOV (≤ 500 MB).
-- **C2PA (`c2pa-python`):** Reads manifest store, verifies signatures and data hashes, separates trust-list status from cryptographic integrity, and still lists extracted claims when a manifest is tampered (`Could not verify`).
-- **EXIF / XMP / IPTC (`ExifTool`):** Extracts metadata including IPTC/XMP `DigitalSourceType` (`trainedAlgorithmicMedia`, `compositeWithTrainedAlgorithmicMedia`) and AI tool tags.
-- **PNG Text Chunks:** Parses `tEXt`, `zTXt`, and `iTXt` chunks for generator parameters (`parameters`, `prompt`, `workflow`, `sd-metadata`, `invokeai_metadata`, `Dream`).
-- **Video Containers (`ffprobe`):** Inspects format and stream tags for MP4/MOV containers.
-- **Visible Watermark Detector (Read-Only):** Template matching in the bottom-right corner of images and sampled video frames (`ffmpeg` + OpenCV) for visible Gemini and Veo marks, with an interactive bounding-box toggle.
+## How it works
+```
+Upload -> Validate (magic bytes & size) -> SHA-256 -> Read C2PA -> Read EXIF/XMP/IPTC/PNG
+       -> Read video container -> Visible watermark check -> Verdict -> Save -> Report
+                                                                          |
+                                              Optional privacy cleanup -> Verify -> Download
+```
 
-## Verdict Priority
+## Tech stack
+React, TypeScript (strict), Vite, React Router, TanStack Query & Table, Zod, Lucide icons, CSS variables, Python 3.12, FastAPI, Pydantic v2, SQLAlchemy, SQLite, Alembic, `c2pa-python`, ExifTool, FFmpeg/`ffprobe`, OpenCV, Docker, GitHub Actions.
 
-1. `could_not_verify` — C2PA manifest present, but validation/hash check failed or tampered (claims found are still displayed).
-2. `ai_generated` — Valid C2PA or IPTC `trainedAlgorithmicMedia`, PNG generator parameters, or explicit AI generator tags.
-3. `ai_edited` — `compositeWithTrainedAlgorithmicMedia` or signed AI editing actions.
-4. `likely_ai_generated` — Unsigned visible Gemini/Veo corner watermark detected when no stronger provenance exists.
-5. `no_markers_found` — No supported AI markers found (never labeled "Real" or "Human-made").
-
-## Architecture
-
-- **Frontend:** React 19, TypeScript (strict), Vite, React Router, TanStack Query & Table, Zod, Lucide icons, CSS variables (light/dark).
-- **Backend:** Python 3.12, FastAPI, Pydantic v2, SQLAlchemy + SQLite + Alembic, `c2pa-python`, ExifTool, FFmpeg/ffprobe, OpenCV.
-- **Streaming:** Server-Sent Events (`GET /api/jobs/{id}/events`) with `seq` persistence and automatic reconnect replay (`since_seq` / `Last-Event-ID`).
-
-## Quick Start (Docker Compose)
-
-Prerequisites: Docker and Docker Compose.
+## Quick start (Docker Compose)
+Requires Docker with Compose.
 
 ```bash
+git clone https://github.com/shareefmx/ProvLog.git
+cd ProvLog
 docker compose up --build
 ```
 
@@ -108,13 +108,14 @@ npm run build
 npm run test:e2e
 ```
 
-## Security Measures & Limitations
+## Limits & Security
+- Metadata can be lost, re-encoded, or edited, so results are evidence, not proof.
+- ProvLog does not detect or remove invisible watermarks such as SynthID.
+- There is no login. Run it locally, or add HTTPS and authentication before exposing it.
+- ProvLog never overwrites original uploads and never removes watermarks or AI provenance.
+- Magic-byte checks cap images at 25 MB (64 MP decompression-bomb limit) and videos at 500 MB; ExifTool and `ffprobe`/`ffmpeg` run via argument arrays (`shell=False`) with timeouts; stored uploads expire after 24 hours.
+- Visible watermark detection uses canonical bottom-right templates evaluated against synthetic marked, unmarked, compressed, and look-alike fixtures; real-world generator styles may vary across software updates.
+- `pip-audit` currently notes `CVE-2026-137940` on `pillow 13.0.0` (latest release on PyPI; no upstream fix version available yet).
 
-- **Magic-byte validation & size caps:** Rejects mismatched/unsupported payloads before processing; caps images at 25 MB (64 MP decompression-bomb limit) and videos at 500 MB.
-- **No shell execution:** ExifTool and `ffprobe`/`ffmpeg` run strictly via argument arrays (`shell=False`) with subprocess timeouts.
-- **Storage & paths:** Randomized UUID filenames inside confined upload/output directories; 24-hour automatic retention purge; React text escaping on all extracted metadata.
-- **Remaining limitations:**
-  - Unsigned metadata (IPTC/EXIF/XMP/PNG) and visible corner watermarks can be forged, cropped, or stripped outside ProvenanceDesk.
-  - Invisible watermarks such as SynthID are neither detected nor removed.
-  - The visible watermark detector uses synthetic canonical corner templates and was evaluated against synthetic marked, unmarked, compressed, and look-alike fixtures; real-world generator styles may vary across software updates.
-  - `pip-audit` currently notes `CVE-2026-137940` on `pillow 13.0.0` (latest release on PyPI; no upstream fix version available yet).
+## Contributing
+Create a branch from `main`, add tests, and open a pull request. All CI checks (lint, typecheck, unit/integration, security scans, Playwright E2E, and Docker Compose build) must pass before merging.

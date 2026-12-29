@@ -9,7 +9,7 @@ import { RepoNotesPage } from '../../pages/RepoNotesPage';
 
 const MOCK_HEALTH = {
   status: 'ok',
-  app: 'ProvenanceDesk',
+  app: 'ProvLog',
   subtitle: 'Media Inspector',
   version: '0.1.0',
   c2pa: { available: true, version: '0.39.2', detail: 'ready' },
@@ -49,7 +49,7 @@ describe('AppShell', () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getAllByText('ProvenanceDesk').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('ProvLog').length).toBeGreaterThan(0);
     expect(
       screen.getByText(
         /No AI markers found\. This does not prove that the file is not AI-generated\./i,

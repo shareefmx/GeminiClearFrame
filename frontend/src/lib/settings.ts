@@ -4,7 +4,7 @@ export interface LocalPreferences {
   maxVideoMb: number;
 }
 
-const PREFS_KEY = 'provenancedesk.preferences';
+const PREFS_KEY = 'provlog.preferences';
 
 export const DEFAULT_PREFERENCES: LocalPreferences = {
   retentionHours: 24,

@@ -1,6 +1,6 @@
 export type ThemeMode = 'light' | 'dark';
 
-const STORAGE_KEY = 'provenancedesk.theme';
+const STORAGE_KEY = 'provlog.theme';
 
 export function getInitialTheme(): ThemeMode {
   try {
