@@ -23,7 +23,7 @@ export function RepoNotesPage() {
             is known.
           </p>
           <p style={{ marginBottom: 0, color: 'var(--muted)' }}>
-            ProvenanceDesk does <strong>not</strong> integrate watermark removal and never modifies
+            ProvLog does <strong>not</strong> integrate watermark removal and never modifies
             pixels. It only performs read-only template matching in the bottom-right corner to report
             an unsigned visual cue.
           </p>
@@ -40,7 +40,7 @@ export function RepoNotesPage() {
           <p style={{ marginBottom: 0, color: 'var(--muted)' }}>
             <strong>Important:</strong> Neither tool removes invisible watermarks such as{' '}
             <strong>SynthID</strong>, which are embedded imperceptibly across frequency/spatial
-            domains rather than as a corner overlay. ProvenanceDesk strictly preserves all visible
+            domains rather than as a corner overlay. ProvLog strictly preserves all visible
             and invisible watermarks.
           </p>
         </Card>

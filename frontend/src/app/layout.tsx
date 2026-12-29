@@ -40,7 +40,7 @@ export function AppLayout() {
     refetchInterval: 30_000,
   });
 
-  const pageTitle = ROUTE_TITLES[location.pathname] ?? 'ProvenanceDesk';
+  const pageTitle = ROUTE_TITLES[location.pathname] ?? 'ProvLog';
 
   return (
     <div className="app-shell">

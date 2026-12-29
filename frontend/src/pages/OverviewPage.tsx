@@ -190,7 +190,7 @@ export function OverviewPage() {
               No AI markers found. This does not prove that the file is not AI-generated.
             </div>
             <p style={{ margin: 0, color: 'var(--muted)' }}>
-              ProvenanceDesk never modifies original uploads and never strips C2PA, IPTC{' '}
+              ProvLog never modifies original uploads and never strips C2PA, IPTC{' '}
               <code>DigitalSourceType</code>, AI XMP/EXIF/container tags, or visible/invisible watermarks.
             </p>
           </div>
