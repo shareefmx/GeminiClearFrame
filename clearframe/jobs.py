@@ -11,6 +11,7 @@ from typing import Any
 
 from clearframe.config import IMAGE_WORKERS, AppPaths
 from clearframe.engines import run_engine
+from clearframe.media_editor import has_active_edit_options, resolve_output_ext, run_media_edit
 
 
 def utc_now_iso() -> str:
@@ -350,8 +351,17 @@ class JobManager:
         media_type = str(row["media_type"])
         ext = str(row["ext"])
         input_path = Path(row["input_path"])
-        output_path = input_path.parent / f"output{ext}"
         options = json.loads(row["options_json"] or "{}")
+        mode = str(options.get("mode") or "watermark")
+        edit_opts = dict(options.get("edit") or {}) if isinstance(options.get("edit"), dict) else {}
+        if "metadata" in options and "metadata" not in edit_opts:
+            edit_opts["metadata"] = options["metadata"]
+
+        target_ext = ext
+        if mode in {"edit", "watermark_and_edit"} and edit_opts:
+            target_ext = resolve_output_ext(media_type, ext, edit_opts.get("output_format"))
+        output_path = input_path.parent / f"output{target_ext}"
+        stage_path = input_path.parent / f"cleaned_stage{ext}"
 
         with self._cond:
             self._cond.notify_all()
@@ -360,14 +370,46 @@ class JobManager:
             self.append_event(job_id, level, message, progress)
 
         try:
-            result = run_engine(
-                media_type=media_type,
-                input_path=input_path,
-                output_path=output_path,
-                options=options,
-                paths=self.paths,
-                on_log=_on_log,
-            )
+            if mode == "edit":
+                result = run_media_edit(
+                    media_type=media_type,
+                    input_path=input_path,
+                    output_path=output_path,
+                    options=edit_opts,
+                    on_log=_on_log,
+                )
+            elif mode == "watermark_and_edit" and has_active_edit_options(edit_opts):
+                wm_res = run_engine(
+                    media_type=media_type,
+                    input_path=input_path,
+                    output_path=stage_path,
+                    options=options,
+                    paths=self.paths,
+                    on_log=_on_log,
+                )
+                if wm_res.status == "completed" and stage_path.is_file():
+                    self.append_event(
+                        job_id, "info", "Applying post-clean editing & enhancement...", 55
+                    )
+                    result = run_media_edit(
+                        media_type=media_type,
+                        input_path=stage_path,
+                        output_path=output_path,
+                        options=edit_opts,
+                        on_log=_on_log,
+                    )
+                else:
+                    result = wm_res
+            else:
+                result = run_engine(
+                    media_type=media_type,
+                    input_path=input_path,
+                    output_path=output_path,
+                    options=options,
+                    paths=self.paths,
+                    on_log=_on_log,
+                )
+            stage_path.unlink(missing_ok=True)
             now = utc_now_iso()
             if result.status == "completed":
                 with self._db_lock, self._connect() as conn:
@@ -414,6 +456,7 @@ class JobManager:
                     )
                 self.append_event(job_id, "error", result.message, 100)
         except Exception as exc:
+            stage_path.unlink(missing_ok=True)
             output_path.unlink(missing_ok=True)
             now = utc_now_iso()
             with self._db_lock, self._connect() as conn:

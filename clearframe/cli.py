@@ -22,6 +22,7 @@ from clearframe.engines import (
     ensure_all_engines,
     get_engines_status,
 )
+from clearframe.media_editor import get_media_tools_status
 from clearframe.server import create_app
 
 
@@ -120,6 +121,10 @@ def cmd_doctor() -> int:
             ok = False
 
     exiftool = shutil.which("exiftool")
+    tools = get_media_tools_status()
+    ffmpeg_status = tools["ffmpeg"]["path"] or "not found (required for video edit/upscale)"
+    print(f"  Pillow    : {tools['pillow']['version']} (image clarity & 480p-2160p scaling)")
+    print(f"  FFmpeg    : {ffmpeg_status}")
     print(f"  ExifTool  : {exiftool or 'not found (pure-Python JPEG EXIF preservation active)'}")
     print(f"  Port {DEFAULT_PORT} : {'free' if _is_port_free(DEFAULT_PORT) else 'in use'}")
     if not ok:

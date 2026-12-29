@@ -10,6 +10,10 @@
     theme: 'light',
     selectedFile: null,
     selectedMediaType: 'image',
+    enhanceSourceJobId: null,
+    enhanceUseOutput: true,
+    jobMode: 'watermark',
+    editResolution: 'original',
     activeJobId: null,
     activeJob: null,
     historyPage: 1,
@@ -289,6 +293,42 @@
     return null;
   }
 
+  function syncEditMediaUI(mediaType) {
+    $('ws-image-opts').classList.toggle('hidden', mediaType !== 'image');
+    $('ws-video-opts').classList.toggle('hidden', mediaType !== 'video');
+  }
+
+  function setJobMode(mode) {
+    state.jobMode = mode;
+    for (const btn of document.querySelectorAll('.mode-tab')) {
+      btn.classList.toggle('active', btn.dataset.mode === mode);
+    }
+    $('ws-edit-panel').open = mode === 'edit' || mode === 'watermark_and_edit';
+    $('ws-advanced').classList.toggle('hidden', mode === 'edit');
+    updateSubmitLabel();
+  }
+
+  function updateSubmitLabel() {
+    const btn = $('ws-submit-btn');
+    if (state.enhanceSourceJobId) {
+      btn.textContent = 'Apply Output Resolution';
+      btn.disabled = false;
+    } else if (state.jobMode === 'edit') {
+      btn.textContent = 'Apply Output Resolution';
+      btn.disabled = !state.selectedFile;
+    } else {
+      btn.textContent = 'Start Processing';
+      btn.disabled = !state.selectedFile;
+    }
+  }
+
+  function setEditResolution(res) {
+    state.editResolution = res;
+    for (const btn of document.querySelectorAll('#opt-edit-res-group .seg-pill')) {
+      btn.classList.toggle('active', btn.dataset.res === res);
+    }
+  }
+
   function selectFileForWorkspace(file) {
     clearBanner();
     const detected = inferMediaType(file.name);
@@ -297,12 +337,12 @@
       return;
     }
     state.selectedFile = file;
+    state.enhanceSourceJobId = null;
     state.selectedMediaType = detected;
     $('ws-selected-name').textContent = file.name;
     $('ws-selected-meta').textContent = `${detected.toUpperCase()} · ${formatBytes(file.size)}`;
-    $('ws-image-opts').classList.toggle('hidden', detected !== 'image');
-    $('ws-video-opts').classList.toggle('hidden', detected !== 'video');
-    $('ws-submit-btn').disabled = false;
+    syncEditMediaUI(detected);
+    updateSubmitLabel();
     navigate('workspace');
   }
 
@@ -315,21 +355,31 @@
     };
   }
 
+  function gatherEditOptions() {
+    return {
+      resolution: state.editResolution,
+    };
+  }
+
   function gatherWorkspaceOptions() {
     const metadata = gatherWorkspaceMetadata();
+    const edit = gatherEditOptions();
     if (state.selectedMediaType === 'image') {
       return {
+        mode: state.jobMode,
         denoise: $('opt-img-denoise').value,
         sigma: Number($('opt-img-sigma').value || 50),
         strength: Number($('opt-img-strength').value || 120),
         threshold: Number($('opt-img-threshold').value || 0.25),
         force: $('opt-img-force').checked,
         legacy: $('opt-img-legacy').checked,
+        edit,
         metadata,
       };
     }
     const alphaRaw = $('opt-vid-alpha').value.trim();
     return {
+      mode: state.jobMode,
       legacy: $('opt-vid-legacy').checked,
       ml: $('opt-vid-ml').checked,
       cpu: $('opt-vid-cpu').checked,
@@ -337,14 +387,41 @@
       variant: $('opt-vid-variant').value,
       region: $('opt-vid-region').value.trim(),
       veo_alpha: alphaRaw ? Number(alphaRaw) : null,
+      edit,
       metadata,
     };
   }
 
   async function submitWorkspaceJob() {
-    if (!state.selectedFile) return;
     clearBanner();
     const btn = $('ws-submit-btn');
+    if (state.enhanceSourceJobId) {
+      btn.disabled = true;
+      btn.textContent = 'Enhancing...';
+      try {
+        const job = await apiJson(
+          `/api/jobs/${encodeURIComponent(state.enhanceSourceJobId)}/enhance`,
+          {
+            method: 'POST',
+            headers: { 'Content-Type': 'application/json' },
+            body: JSON.stringify({
+              edit: gatherEditOptions(),
+              metadata: gatherWorkspaceMetadata(),
+              use_source: state.enhanceUseOutput ? 'output' : 'input',
+            }),
+          }
+        );
+        state.enhanceSourceJobId = null;
+        updateSubmitLabel();
+        await openJobInWorkspace(job.id, true);
+      } catch (err) {
+        updateSubmitLabel();
+        showBanner(err.message, 'error');
+      }
+      return;
+    }
+
+    if (!state.selectedFile) return;
     btn.disabled = true;
     btn.textContent = 'Uploading...';
     try {
@@ -352,12 +429,10 @@
       form.append('file', state.selectedFile);
       form.append('options', JSON.stringify(gatherWorkspaceOptions()));
       const job = await apiJson('/api/jobs', { method: 'POST', body: form });
-      btn.textContent = 'Start Processing';
-      btn.disabled = false;
+      updateSubmitLabel();
       await openJobInWorkspace(job.id, true);
     } catch (err) {
-      btn.textContent = 'Start Processing';
-      btn.disabled = false;
+      updateSubmitLabel();
       showBanner(err.message, 'error');
     }
   }
@@ -383,6 +458,7 @@
       const job = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
       state.activeJob = job;
       renderWorkspaceJob(job);
+      loadJobInfo(jobId);
       loadJobMetadata(jobId);
       if (job.status === 'queued' || job.status === 'running') {
         state.pollTimer = window.setInterval(async () => {
@@ -391,6 +467,7 @@
           renderWorkspaceJob(fresh);
           if (['completed', 'skipped', 'failed'].includes(fresh.status)) {
             stopWorkspacePoll();
+            loadJobInfo(jobId);
             loadJobMetadata(jobId);
             refreshHealth();
           }
@@ -504,6 +581,14 @@
         textContent: 'Download Clean File',
       }));
     }
+    if (['completed', 'skipped'].includes(job.status)) {
+      btns.appendChild(el('button', {
+        className: 'btn btn-ghost',
+        type: 'button',
+        textContent: 'Change Resolution (480p–2160p)',
+        onClick: () => startEnhanceFromJob(job),
+      }));
+    }
     btns.appendChild(el('button', {
       className: 'btn btn-ghost',
       type: 'button',
@@ -519,10 +604,56 @@
       }));
     }
     details.appendChild(btns);
+    details.appendChild(el('div', { id: 'ws-media-info', className: 'hidden', style: 'margin-top:12px;' }));
     details.appendChild(el('div', {
       className: 'notice-box',
       textContent: 'Invisible watermarks remain. Source files are never modified.',
     }));
+  }
+
+  function startEnhanceFromJob(job) {
+    state.selectedFile = null;
+    state.enhanceSourceJobId = job.id;
+    state.enhanceUseOutput = Boolean(job.has_output);
+    state.selectedMediaType = job.media_type;
+    $('ws-selected-name').textContent = `Scaling: ${job.filename}`;
+    $('ws-selected-meta').textContent = `${job.media_type.toUpperCase()} · ${job.has_output ? 'Using cleaned output' : 'Using original input'}`;
+    syncEditMediaUI(job.media_type);
+    setJobMode('edit');
+    if (state.editResolution === 'original') setEditResolution('1080p');
+    window.scrollTo({ top: 0, behavior: 'smooth' });
+  }
+
+  async function loadJobInfo(jobId) {
+    const box = $('ws-media-info');
+    if (!box) return;
+    try {
+      const info = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}/info`);
+      const fmtDim = (m) => {
+        if (!m || !m.width || !m.height) return '-';
+        const parts = [`${m.width}×${m.height}`];
+        if (m.format) parts.push(m.format);
+        if (m.duration) parts.push(`${m.duration}s`);
+        if (m.fps) parts.push(`${m.fps} fps`);
+        return parts.join(' · ');
+      };
+      const inTxt = fmtDim(info.input);
+      const outTxt = fmtDim(info.output);
+      if (inTxt === '-' && outTxt === '-') return;
+      box.classList.remove('hidden');
+      box.innerHTML = '';
+      const dl = el('dl', { className: 'kv-list' }, [
+        el('dt', { textContent: 'Input Media' }),
+        el('dd', { textContent: inTxt }),
+      ]);
+      if (outTxt !== '-') {
+        dl.appendChild(el('dt', { textContent: 'Output Media' }));
+        dl.appendChild(el('dd', { textContent: outTxt }));
+      }
+      box.appendChild(dl);
+    } catch {
+      // ignore probe errors
+    }
   }
 
   async function loadJobMetadata(jobId) {
@@ -732,6 +863,19 @@
           document.createTextNode(`${info.version || '-'} (${info.installed ? 'Installed' : 'Missing'}) · ${info.platform}`),
         ]));
       }
+      const mt = data.media_tools || {};
+      if (mt.pillow) {
+        engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
+          el('strong', { textContent: 'Pillow (Image Editor): ' }),
+          document.createTextNode(`v${mt.pillow.version} (Ready)`),
+        ]));
+      }
+      if (mt.ffmpeg) {
+        engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
+          el('strong', { textContent: 'FFmpeg (Video Editor): ' }),
+          document.createTextNode(mt.ffmpeg.available ? 'Available' : 'Missing (install ffmpeg for video edit/upscale)'),
+        ]));
+      }
     } catch (err) {
       showBanner(err.message, 'error');
     }
@@ -823,6 +967,14 @@
     $('ws-open-log-btn').addEventListener('click', () => {
       if (state.activeJobId) openLogModal(state.activeJobId);
     });
+
+    for (const btn of document.querySelectorAll('.mode-tab')) {
+      btn.addEventListener('click', () => setJobMode(btn.dataset.mode));
+    }
+    for (const btn of document.querySelectorAll('#opt-edit-res-group .seg-pill')) {
+      btn.addEventListener('click', () => setEditResolution(btn.dataset.res));
+    }
+    syncEditMediaUI('image');
 
     $('hist-search').addEventListener('input', () => { state.historyPage = 1; refreshHistory(); });
     $('hist-status').addEventListener('change', () => { state.historyPage = 1; refreshHistory(); });

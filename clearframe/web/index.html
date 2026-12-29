@@ -4,7 +4,7 @@
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GeminiClearFrame — Local Media Workspace</title>
-    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M9 12V9h3m8 0h3v3m0 8v3h-3m-8 0H9v-3' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Crect x='12.5' y='12.5' width='7' height='7' rx='1.5' stroke='%23ffffff' stroke-width='2' fill='none'/%3E%3C/svg%3E" />
+    <link rel="icon" type="image/png" href="/static/logo.png" />
     <link rel="stylesheet" href="/static/app.css" />
   </head>
   <body>
@@ -12,10 +12,7 @@
       <aside class="sidebar" aria-label="Primary navigation">
         <div class="sidebar-brand">
           <div class="brand-tile" aria-hidden="true">
-            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M7 3H5a2 2 0 0 0-2 2v2m14-4h2a2 2 0 0 1 2 2v2m0 10v2a2 2 0 0 1-2 2h-2M3 17v2a2 2 0 0 0 2 2h2" />
-              <rect x="7.5" y="7.5" width="9" height="9" rx="2" />
-            </svg>
+            <img src="/static/logo.png" alt="GeminiClearFrame logo" class="brand-logo" />
           </div>
           <div class="brand-copy">
             <span class="brand-title">GeminiClearFrame</span>
@@ -141,7 +138,7 @@
               <div>
                 <h1 class="page-title">Workspace</h1>
                 <p class="page-desc">
-                  Upload media you created or have permission to edit, inspect before/after output, and follow live progress.
+                  Remove visible corner watermarks and choose an output resolution (Original, 480p, 720p, 1080p, or 2160p 4K).
                 </p>
               </div>
             </div>
@@ -151,7 +148,7 @@
               <div class="card">
                 <div class="card-head">
                   <div>
-                    <h2 class="card-title">1. Input &amp; Options</h2>
+                    <h2 class="card-title">1. Input &amp; Tools</h2>
                     <p class="card-sub">Originals are never overwritten</p>
                   </div>
                 </div>
@@ -161,8 +158,30 @@
                   <div class="dropzone-sub" id="ws-selected-meta">JPG, PNG, WebP, BMP, MP4, MOV, MKV</div>
                 </div>
 
+                <div class="mode-tabs" role="tablist" aria-label="Processing mode">
+                  <button class="mode-tab active" data-mode="watermark" type="button">Watermark</button>
+                  <button class="mode-tab" data-mode="watermark_and_edit" type="button">Clean + Scale</button>
+                  <button class="mode-tab" data-mode="edit" type="button">Scale Only</button>
+                </div>
+
+                <details class="advanced-panel" id="ws-edit-panel">
+                  <summary>Output Resolution</summary>
+                  <div class="opts-group">
+                    <div class="field">
+                      <span>Output Resolution</span>
+                      <div class="pill-group" id="opt-edit-res-group">
+                        <button class="seg-pill active" data-res="original" type="button">Original</button>
+                        <button class="seg-pill" data-res="480p" type="button">480p</button>
+                        <button class="seg-pill" data-res="720p" type="button">720p</button>
+                        <button class="seg-pill" data-res="1080p" type="button">1080p</button>
+                        <button class="seg-pill" data-res="2160p" type="button">2160p 4K</button>
+                      </div>
+                    </div>
+                  </div>
+                </details>
+
                 <details class="advanced-panel" id="ws-advanced">
-                  <summary>Advanced Engine Options</summary>
+                  <summary>Watermark Engine Options</summary>
                   <div id="ws-image-opts" class="opts-group">
                     <label class="field">
                       <span>Denoise Method</span>
@@ -415,7 +434,8 @@
                 <ul class="help-list">
                   <li><strong>Images:</strong> JPG, JPEG, PNG, WebP, BMP up to 100 MB (queued up to 2 concurrent image jobs).</li>
                   <li><strong>Videos:</strong> MP4, MOV, MKV up to 2 GB (processed 1 video at a time with original audio preserved).</li>
-                  <li><strong>Originals untouched:</strong> Files are stored in your OS application data directory and cleaned copies are saved separately.</li>
+                  <li><strong>Output Resolution (480p–2160p):</strong> Images use <strong>Pillow</strong> Lanczos resampling and videos use <strong>FFmpeg</strong> Lanczos scaling to export at <code>Original</code>, <code>480p</code>, <code>720p</code>, <code>1080p</code>, or <code>2160p 4K</code> while keeping aspect ratio and audio.</li>
+                  <li><strong>Originals untouched:</strong> Files are stored in your OS application data directory and cleaned/edited copies are saved separately.</li>
                 </ul>
               </div>
 

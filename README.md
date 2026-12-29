@@ -1,28 +1,67 @@
-# GeminiClearFrame
+<div align="center">
 
-Local, offline desktop workbench and CLI for removing visible corner watermarks from images and videos you created or have permission to edit. Built by **Muhammed Shareef M** ([shareefmottath.tech](https://shareefmottath.tech) · [@shareefmx](https://github.com/shareefmx)).
+<img src="assets/logo.png" alt="GeminiClearFrame Logo" width="148" />
 
-![GeminiClearFrame Dashboard Preview](assets/preview.svg)
+<h1>GeminiClearFrame</h1>
+
+<p><strong>Clean frames. Crisp resolution.</strong></p>
+
+<p>A local, offline-first desktop media workbench and CLI for removing visible corner watermarks and scaling images and videos to 480p, 720p, 1080p, and 2160p (4K)—for macOS, Windows, and Linux.</p>
+
+<p>
+  <img src="https://img.shields.io/badge/Stack-Python%203.11%2B%20%7C%20FastAPI%20%7C%20Pillow%20%7C%20FFmpeg-4f46e5?style=flat-square" alt="Stack" />
+  <img src="https://img.shields.io/badge/release-v0.1.0-7c3aed?style=flat-square" alt="Version v0.1.0" />
+  <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2563eb?style=flat-square" alt="MIT License" /></a>
+  <a href="https://github.com/shareefmx/GeminiClearFrame/actions/workflows/ci.yml"><img src="https://github.com/shareefmx/GeminiClearFrame/actions/workflows/ci.yml/badge.svg" alt="CI Quality & Tests" /></a>
+</p>
+
+<p>
+  <img src="https://img.shields.io/badge/macOS-Apple%20Silicon%20%7C%20Intel-0f172a?style=flat-square&logo=apple&logoColor=white" alt="macOS" />
+  <img src="https://img.shields.io/badge/Windows-x64-0f172a?style=flat-square&logo=windows&logoColor=white" alt="Windows" />
+  <img src="https://img.shields.io/badge/Linux-x64-0f172a?style=flat-square&logo=linux&logoColor=white" alt="Linux" />
+</p>
+
+<p>
+  <a href="https://shareefmottath.tech">Website</a> ·
+  <a href="#features">Features</a> ·
+  <a href="#preview">Preview</a> ·
+  <a href="#quick-start">Quick Start</a> ·
+  <a href="#output-resolution">Output Resolution</a> ·
+  <a href="#cli-reference">CLI Reference</a> ·
+  <a href="#architecture">Architecture</a> ·
+  <a href="#project-structure">Project Structure</a> ·
+  <a href="#responsible-use">Responsible Use</a>
+</p>
+
+</div>
 
 ---
 
 ## Features
 
-- **Zero Node Build Step:** FastAPI backend serves the clean, responsive vanilla HTML/CSS/JS dashboard on one localhost port (`127.0.0.1:8787`).
-- **One-Command Global Launcher:** Run `geminiclearframe` (or `clearframe`) from any directory to verify engines, launch the local server, wait for `/api/health`, and open the dashboard.
-- **Image & Video Support:**
-  - **Images:** JPG, JPEG, PNG, WebP, BMP (up to 100 MB, 2-worker image queue).
-  - **Videos:** MP4, MOV, MKV (up to 2 GB, processed 1 video at a time with original audio preserved).
-- **Interactive Workspace:** 3-column layout with collapsed advanced options, interactive image before/after slider, video player comparison, and live SSE processing log modal.
-- **Persistent Queue & History:** SQLite-backed job queue with search, filter, sort, pagination, retry, and deletion confirmation.
-- **Metadata & Original Safety:** Never overwrites original files; preserves source EXIF and XMP metadata where the output format permits, and lets you inspect or enter custom Title, Author, Copyright, and Comment metadata on cleaned outputs.
-- **Pinned Engine Integrity:** Engine executables are stored per OS in your user data directory and verified against pinned SHA-256 checksums before installation.
+- **Zero Node Build Step:** FastAPI serves a clean, responsive Light/Dark vanilla HTML/CSS/JS studio on one localhost port (`127.0.0.1:8787`).
+- **One-Command Global Launcher:** Run `geminiclearframe` (or `clearframe`) from any directory to verify engines, start the local server, wait for `/api/health`, and open the dashboard.
+- **Three Processing Modes:**
+  - **Watermark:** Clean visible corner marks from images (`JPG`, `PNG`, `WebP`, `BMP`, up to 100 MB) and videos (`MP4`, `MOV`, `MKV`, up to 2 GB, original audio preserved).
+  - **Clean + Scale:** Remove the visible corner mark first, then scale to your chosen output resolution (`Original`, `480p`, `720p`, `1080p`, `2160p 4K`).
+  - **Scale Only:** Resize images or videos directly to `480p`, `720p`, `1080p`, or `2160p 4K` via **Pillow** (`LANCZOS`) and **FFmpeg** (`lanczos`) without requiring a watermark.
+- **Interactive Workspace:** Interactive image Before/After comparison slider, side-by-side video playback, probed input/output media dimensions, and a live SSE streaming log modal.
+- **Persistent Queue & EXIF/XMP Safety:** SQLite-backed history with search, filtering, sorting, retry, and deletion. Originals are never overwritten, and EXIF/XMP tags are preserved and editable.
+- **Pinned Engine Integrity:** Processing binaries are stored per OS in your user data folder and verified against pinned SHA-256 checksums before installation.
 
 ---
 
-## Quick Start (One Command, Anywhere)
+## Preview
 
-Requires **Python 3.11+** and [`uv`](https://docs.astral.sh/uv/) or [`pipx`](https://pipx.pypa.io/).
+<div align="center">
+  <img src="assets/preview.svg" alt="GeminiClearFrame Dashboard Preview" width="900" />
+</div>
+
+---
+
+## Quick Start
+
+Requires **Python 3.11+** and [`uv`](https://docs.astral.sh/uv/) or [`pipx`](https://pipx.pypa.io/). Optional: install `ffmpeg` (for video editing/upscaling) and `exiftool` (for full EXIF/XMP editing).
 
 ### 1. Install globally (one time)
 
@@ -31,9 +70,7 @@ git clone https://github.com/shareefmx/GeminiClearFrame.git && cd GeminiClearFra
 uv tool install .
 ```
 
-*(Or using `pipx`: `pipx install .`)*
-
-> Make sure your user bin directory (`~/.local/bin` on macOS/Linux) is in `PATH` so `geminiclearframe` and `clearframe` are available from every directory.
+*(Or using `pipx`: `pipx install .` — make sure `~/.local/bin` is in your `PATH`.)*
 
 ### 2. Start Frontend + Backend with one command
 
@@ -45,13 +82,28 @@ geminiclearframe
 
 *(Aliases `geminiclearframe start`, `clearframe`, and `clearframe start` all work identically.)*
 
-That single command does everything automatically:
 1. Verifies (or downloads and SHA-256 checks) the local processing engines into your OS user data directory.
-2. Starts the **FastAPI backend** and **web frontend dashboard** on `http://127.0.0.1:8787` (or the next free localhost port).
-3. Waits for `/api/health` and opens the dashboard directly in your browser.
-4. If GeminiClearFrame is already running, running `geminiclearframe` again brings you right back to the active URL instead of spawning duplicate servers.
+2. Starts the **FastAPI backend** and **web dashboard** on `http://127.0.0.1:8787` (or the next free localhost port).
+3. Waits for `/api/health` and opens the dashboard in your browser.
+4. Reuses the active instance if already running instead of spawning duplicates.
 
-Press `Ctrl+C` in the terminal—or run `geminiclearframe stop` from another tab—to shut it down cleanly.
+Press `Ctrl+C` in the terminal—or run `geminiclearframe stop` from another tab—to shut down cleanly.
+
+---
+
+## Output Resolution
+
+Scale images or videos cleanly in **Clean + Scale** or **Scale Only** mode while preserving aspect ratio (supporting both landscape and vertical media) and audio:
+
+| Resolution | Target Short Edge | Example (16:9) | Example (9:16) | Backend Engine |
+|---|---|---|---|---|
+| `Original` | Unchanged | Source size | Source size | — |
+| `480p` | `480px` | `854 × 480` | `480 × 854` | Pillow (`LANCZOS`) / FFmpeg (`lanczos`) |
+| `720p` | `720px` | `1280 × 720` | `720 × 1280` | Pillow (`LANCZOS`) / FFmpeg (`lanczos`) |
+| `1080p` | `1080px` | `1920 × 1080` | `1080 × 1920` | Pillow (`LANCZOS`) / FFmpeg (`lanczos`) |
+| `2160p 4K` | `2160px` | `3840 × 2160` | `2160 × 3840` | Pillow (`LANCZOS`) / FFmpeg (`lanczos`) |
+
+*(The backend `clearframe/media_editor.py` module and `/api/jobs` API also expose optional clarity, color, aspect crop, rotate/flip, clip trim, speed, and format options programmatically.)*
 
 ---
 
@@ -59,58 +111,80 @@ Press `Ctrl+C` in the terminal—or run `geminiclearframe stop` from another tab
 
 | Command / Flag | Description |
 |---|---|
-| `geminiclearframe` / `geminiclearframe start` | Verify/install engines if missing, start backend + frontend on `127.0.0.1:8787` (or next free port), and open the browser (also aliased as `clearframe`) |
-| `geminiclearframe --port 9000` | Prefer a custom localhost port (also works with `geminiclearframe start --port 9000`) |
-| `geminiclearframe --no-browser` | Start backend + frontend without automatically opening a browser tab |
+| `geminiclearframe` / `geminiclearframe start` | Verify engines and launch backend + frontend on `127.0.0.1:8787` (also aliased as `clearframe`) |
+| `geminiclearframe --port 9000` | Prefer a custom localhost port |
+| `geminiclearframe --no-browser` | Start backend + frontend without opening a browser tab |
 | `geminiclearframe setup` | Pre-download and SHA-256 verify processing engines (`--force` to reinstall) |
-| `geminiclearframe doctor` | Check Python, OS user data folder writability, engine checksums, ExifTool, and port availability |
+| `geminiclearframe doctor` | Check Python, user data folder, engines, Pillow, FFmpeg, ExifTool, and port availability |
 | `geminiclearframe stop` | Gracefully stop a running GeminiClearFrame server instance |
 | `geminiclearframe --version` | Print installed GeminiClearFrame version |
 
-Data and outputs are stored exclusively inside your OS user data directory (never inside your current working directory):
-- **macOS:** `~/Library/Application Support/GeminiClearFrame`
-- **Linux:** `~/.local/share/GeminiClearFrame` (or `$XDG_DATA_HOME/GeminiClearFrame`)
-- **Windows:** `%LOCALAPPDATA%\GeminiClearFrame`
+---
+
+## Architecture
+
+- **100% Localhost Bound:** Enforces `127.0.0.1` / `localhost` / `::1` `Host`, `Origin`, and `Referer` checks on every request.
+- **Worker Isolation:** SQLite (WAL mode) queue backed by a 2-worker image pool and a 1-worker sequential video pool.
+- **OS User Data Storage (never written to your working directory):**
+  - **macOS:** `~/Library/Application Support/GeminiClearFrame`
+  - **Linux:** `~/.local/share/GeminiClearFrame` (or `$XDG_DATA_HOME/GeminiClearFrame`)
+  - **Windows:** `%LOCALAPPDATA%\GeminiClearFrame`
+
+---
+
+## Project Structure
+
+```text
+GeminiClearFrame/
+├── assets/
+│   ├── logo.png              # Project logo
+│   └── preview.svg           # Dashboard preview graphic
+├── clearframe/
+│   ├── cli.py                # Global CLI launcher (`geminiclearframe` / `clearframe`)
+│   ├── config.py             # OS user data paths & settings defaults
+│   ├── engines.py            # SHA-256 engine installer, runner & EXIF/XMP metadata helpers
+│   ├── media_editor.py       # Pillow & FFmpeg 480p-2160p scaling & media enhancement backend
+│   ├── jobs.py               # SQLite job persistence & image/video worker pools
+│   ├── server.py             # FastAPI REST + SSE backend & static dashboard host
+│   └── web/                  # Vanilla HTML/CSS/JS dashboard + logo assets
+├── tests/                    # Unit, security, CLI, media editor & API integration tests
+├── engines.json              # Pinned per-OS engine URLs & SHA-256 checksums
+└── pyproject.toml            # Package metadata, dependencies & tooling config
+```
 
 ---
 
 ## Development & Verification
 
 ```bash
-# Run tests and linter inside the project virtualenv
-.venv/bin/pytest
+# Run tests, formatting check, and linter inside the project virtualenv
+.venv/bin/pytest -v
+.venv/bin/ruff format --check clearframe tests
 .venv/bin/ruff check
 
-# Reinstall the global `geminiclearframe` / `clearframe` CLI after local code edits
+# Reinstall the global `geminiclearframe` / `clearframe` CLI after local edits
 uv tool install --force .
 ```
-
-*(Optional: install `exiftool`—for example `brew install exiftool` on macOS—to enable full EXIF/XMP metadata inspection and custom metadata editing on processed outputs.)*
 
 ---
 
 ## Troubleshooting
 
 - **Missing or corrupted engine binary:** Run `geminiclearframe doctor` followed by `geminiclearframe setup --force`.
-- **Job finished as `skipped` (Exit 1):** No visible corner mark crossed the confidence threshold (`0.25`). Expand **Advanced Engine Options** in the Workspace to adjust threshold, enable legacy mode (`--legacy`), set a custom region (`--region`), or force processing (`--force`).
-- **Port `8787` already in use:** GeminiClearFrame automatically picks the next free localhost port (`8788`, `8789`, ...) or accepts `--port <N>`.
-
----
-
-## Limitations
-
-- **Visible corner marks only:** GeminiClearFrame processes visible corner marks and **never removes or alters invisible watermarks** such as SynthID.
-- **Recompressed or cropped media:** Results can vary on images or videos that were heavily resized, cropped, or re-encoded after creation.
+- **Job finished as `skipped` (Exit 1):** No visible corner mark crossed the confidence threshold (`0.25`). Switch to **Scale Only** mode to change output resolution directly, or expand **Watermark Engine Options** to adjust threshold, enable `--legacy`, set a custom `--region`, or `--force`.
+- **Port `8787` already in use:** GeminiClearFrame automatically binds the next free localhost port (`8788`, `8789`, ...) or accepts `--port <N>`.
 
 ---
 
 ## Responsible Use
 
-Use GeminiClearFrame **only on images and videos you created or have explicit permission to edit**. Do not use processed outputs to misrepresent provenance or violate platform/creator terms.
+- Use GeminiClearFrame **only on images and videos you created or have explicit permission to edit**.
+- GeminiClearFrame processes visible corner marks only and **never removes or alters invisible watermarks** such as SynthID.
+- Do not use processed outputs to misrepresent provenance or violate platform/creator terms.
 
 ---
 
 ## License & Third-Party Notices
 
-- GeminiClearFrame is released under the [MIT License](LICENSE) (`Copyright (c) 2026 Muhammed Shareef M`).
-- Third-party copyrights and full license texts for processing binaries and bundled libraries are preserved in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+- Built by **Muhammed Shareef M** ([shareefmottath.tech](https://shareefmottath.tech) · [@shareefmx](https://github.com/shareefmx)) under the [MIT License](LICENSE).
+- Third-party copyrights and full license texts are preserved in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).

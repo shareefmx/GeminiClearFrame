@@ -1,0 +1,680 @@
+from __future__ import annotations
+
+import json
+import shutil
+import subprocess
+from collections.abc import Callable
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import PIL
+from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+
+from clearframe.config import SUBPROCESS_TIMEOUT_VIDEO
+from clearframe.engines import EngineError, EngineResult, _preserve_metadata, apply_custom_metadata
+
+LogCallback = Callable[[str, str, int | None], None]
+
+RESOLUTION_SHORT_EDGE: dict[str, int] = {
+    "480p": 480,
+    "720p": 720,
+    "1080p": 1080,
+    "2160p": 2160,
+}
+
+ASPECT_RATIOS: dict[str, tuple[int, int]] = {
+    "16:9": (16, 9),
+    "9:16": (9, 16),
+    "1:1": (1, 1),
+    "4:5": (4, 5),
+    "4:3": (4, 3),
+    "3:2": (3, 2),
+}
+
+CLARITY_PRESETS: dict[str, dict[str, Any]] = {
+    "off": {
+        "clarity": 0.0,
+        "sharpness": 1.0,
+        "contrast": 1.0,
+        "brightness": 1.0,
+        "saturation": 1.0,
+        "denoise": "off",
+        "auto_tone": False,
+    },
+    "natural": {
+        "clarity": 0.45,
+        "sharpness": 1.18,
+        "contrast": 1.06,
+        "brightness": 1.0,
+        "saturation": 1.04,
+        "denoise": "light",
+        "auto_tone": False,
+    },
+    "crisp": {
+        "clarity": 0.85,
+        "sharpness": 1.35,
+        "contrast": 1.12,
+        "brightness": 1.02,
+        "saturation": 1.08,
+        "denoise": "light",
+        "auto_tone": True,
+    },
+    "ultra": {
+        "clarity": 1.25,
+        "sharpness": 1.55,
+        "contrast": 1.18,
+        "brightness": 1.03,
+        "saturation": 1.12,
+        "denoise": "medium",
+        "auto_tone": True,
+    },
+}
+
+IMAGE_FORMAT_EXTS: dict[str, str] = {
+    "jpg": ".jpg",
+    "jpeg": ".jpg",
+    "png": ".png",
+    "webp": ".webp",
+    "bmp": ".bmp",
+}
+
+VIDEO_FORMAT_EXTS: dict[str, str] = {
+    "mp4": ".mp4",
+    "mov": ".mov",
+    "mkv": ".mkv",
+}
+
+
+@dataclass(frozen=True)
+class ResolvedClarity:
+    clarity: float
+    sharpness: float
+    contrast: float
+    brightness: float
+    saturation: float
+    denoise: str
+    auto_tone: bool
+
+
+def get_media_tools_status() -> dict[str, Any]:
+    """Report backend media library availability for health and doctor checks."""
+    ffmpeg_path = shutil.which("ffmpeg")
+    ffprobe_path = shutil.which("ffprobe")
+    return {
+        "pillow": {
+            "available": True,
+            "version": getattr(PIL, "__version__", "unknown"),
+        },
+        "ffmpeg": {
+            "available": ffmpeg_path is not None,
+            "path": ffmpeg_path,
+        },
+        "ffprobe": {
+            "available": ffprobe_path is not None,
+            "path": ffprobe_path,
+        },
+    }
+
+
+def resolve_clarity_settings(options: dict[str, Any] | None) -> ResolvedClarity:
+    """Resolve preset or custom clarity parameters cleanly."""
+    opts = options or {}
+    preset_name = str(opts.get("clarity_preset") or "off").lower()
+    if preset_name in CLARITY_PRESETS:
+        base = CLARITY_PRESETS[preset_name]
+        return ResolvedClarity(
+            clarity=float(base["clarity"]),
+            sharpness=float(base["sharpness"]),
+            contrast=float(base["contrast"]),
+            brightness=float(base["brightness"]),
+            saturation=float(base["saturation"]),
+            denoise=str(base["denoise"]),
+            auto_tone=bool(base["auto_tone"]),
+        )
+    return ResolvedClarity(
+        clarity=max(0.0, min(2.0, float(opts.get("clarity", 0.0) or 0.0))),
+        sharpness=max(0.5, min(2.5, float(opts.get("sharpness", 1.0) or 1.0))),
+        contrast=max(0.5, min(2.0, float(opts.get("contrast", 1.0) or 1.0))),
+        brightness=max(0.5, min(2.0, float(opts.get("brightness", 1.0) or 1.0))),
+        saturation=max(0.0, min(2.0, float(opts.get("saturation", 1.0) or 1.0))),
+        denoise=str(opts.get("denoise") or "off").lower(),
+        auto_tone=bool(opts.get("auto_tone", False)),
+    )
+
+
+def has_active_edit_options(options: dict[str, Any] | None) -> bool:
+    """Return True if any edit, trim, crop, resolution, clarity, or format option is active."""
+    if not options:
+        return False
+    clarity = resolve_clarity_settings(options)
+    if (
+        clarity.clarity > 0.0
+        or clarity.sharpness != 1.0
+        or clarity.contrast != 1.0
+        or clarity.brightness != 1.0
+        or clarity.saturation != 1.0
+        or clarity.denoise != "off"
+        or clarity.auto_tone
+    ):
+        return True
+    if str(options.get("resolution") or "original").lower() != "original":
+        return True
+    if str(options.get("aspect_ratio") or "original").lower() != "original":
+        return True
+    if int(options.get("rotate") or 0) in {90, 180, 270}:
+        return True
+    if bool(options.get("flip_h")) or bool(options.get("flip_v")):
+        return True
+    if options.get("trim_start") is not None or options.get("trim_end") is not None:
+        return True
+    if float(options.get("speed") or 1.0) != 1.0:
+        return True
+    fmt = str(options.get("output_format") or "original").lower()
+    return fmt != "original"
+
+
+def compute_target_size(
+    width: int,
+    height: int,
+    resolution: str,
+    ensure_even: bool = False,
+) -> tuple[int, int]:
+    """Compute output dimensions preserving aspect ratio for 480p/720p/1080p/2160p."""
+    res_key = str(resolution or "original").lower()
+    if res_key not in RESOLUTION_SHORT_EDGE:
+        new_w, new_h = width, height
+    else:
+        target_short = RESOLUTION_SHORT_EDGE[res_key]
+        if width >= height:
+            new_h = target_short
+            new_w = max(2, round(width * (target_short / height)))
+        else:
+            new_w = target_short
+            new_h = max(2, round(height * (target_short / width)))
+
+    if ensure_even:
+        new_w = max(2, ((new_w + 1) // 2) * 2)
+        new_h = max(2, ((new_h + 1) // 2) * 2)
+    return new_w, new_h
+
+
+def resolve_output_ext(media_type: str, current_ext: str, output_format: str | None) -> str:
+    """Resolve target file extension from requested format or keep current extension."""
+    fmt = str(output_format or "original").lower().strip(".")
+    if not fmt or fmt == "original":
+        return current_ext.lower()
+    mapping = IMAGE_FORMAT_EXTS if media_type == "image" else VIDEO_FORMAT_EXTS
+    if fmt not in mapping:
+        raise ValueError(f"Unsupported {media_type} output format '{fmt}'.")
+    return mapping[fmt]
+
+
+def _parse_fps(raw_rate: str | None) -> float | None:
+    if not raw_rate or "/" not in raw_rate:
+        try:
+            val = float(raw_rate or 0)
+            return round(val, 2) if val > 0 else None
+        except ValueError:
+            return None
+    num_s, den_s = raw_rate.split("/", 1)
+    try:
+        num = float(num_s)
+        den = float(den_s)
+        if den <= 0 or num <= 0:
+            return None
+        return round(num / den, 2)
+    except ValueError:
+        return None
+
+
+def probe_media(path: Path, media_type: str) -> dict[str, Any]:
+    """Inspect dimensions and stream metadata using Pillow or ffprobe."""
+    if not path.is_file():
+        return {}
+    if media_type == "image":
+        try:
+            with Image.open(path) as raw:
+                oriented = ImageOps.exif_transpose(raw)
+                return {
+                    "width": oriented.width,
+                    "height": oriented.height,
+                    "format": (raw.format or path.suffix.lstrip(".")).upper(),
+                    "mode": raw.mode,
+                }
+        except Exception:
+            return {}
+
+    ffprobe_bin = shutil.which("ffprobe")
+    if not ffprobe_bin:
+        return {}
+    proc = subprocess.run(  # noqa: S603
+        [
+            ffprobe_bin,
+            "-v",
+            "quiet",
+            "-print_format",
+            "json",
+            "-show_format",
+            "-show_streams",
+            str(path),
+        ],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        shell=False,
+        check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return {}
+    try:
+        parsed = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return {}
+
+    streams = parsed.get("streams") or []
+    fmt = parsed.get("format") or {}
+    video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
+    has_audio = any(s.get("codec_type") == "audio" for s in streams)
+    info: dict[str, Any] = {
+        "has_audio": has_audio,
+        "format": str(fmt.get("format_name") or path.suffix.lstrip(".")).split(",")[0].upper(),
+    }
+    if video_stream:
+        info["width"] = int(video_stream.get("width") or 0) or None
+        info["height"] = int(video_stream.get("height") or 0) or None
+        info["codec"] = video_stream.get("codec_name")
+        raw_rate = video_stream.get("avg_frame_rate") or video_stream.get("r_frame_rate")
+        info["fps"] = _parse_fps(raw_rate)
+    raw_dur = (video_stream or {}).get("duration") or fmt.get("duration")
+    try:
+        if raw_dur is not None:
+            info["duration"] = round(float(raw_dur), 2)
+    except (TypeError, ValueError):
+        pass
+    return info
+
+
+def _center_crop_image(img: Image.Image, aspect_ratio: str) -> Image.Image:
+    if aspect_ratio not in ASPECT_RATIOS:
+        return img
+    rw, rh = ASPECT_RATIOS[aspect_ratio]
+    w, h = img.size
+    target_ratio = rw / rh
+    current_ratio = w / h
+    if abs(current_ratio - target_ratio) < 1e-4:
+        return img
+    if current_ratio > target_ratio:
+        new_w = max(2, int(round(h * target_ratio)))
+        left = (w - new_w) // 2
+        return img.crop((left, 0, left + new_w, h))
+    new_h = max(2, int(round(w / target_ratio)))
+    top = (h - new_h) // 2
+    return img.crop((0, top, w, top + new_h))
+
+
+def _save_pillow_image(img: Image.Image, output_path: Path) -> None:
+    ext = output_path.suffix.lower()
+    if ext in {".jpg", ".jpeg"}:
+        if img.mode in {"RGBA", "LA"}:
+            bg = Image.new("RGB", img.size, (255, 255, 255))
+            bg.paste(img, mask=img.split()[-1])
+            img = bg
+        elif img.mode != "RGB":
+            img = img.convert("RGB")
+        img.save(output_path, format="JPEG", quality=95, subsampling=0, optimize=True)
+    elif ext == ".webp":
+        if img.mode not in {"RGB", "RGBA"}:
+            img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
+        img.save(output_path, format="WEBP", quality=94, method=6)
+    elif ext == ".bmp":
+        if img.mode != "RGB":
+            img = img.convert("RGB")
+        img.save(output_path, format="BMP")
+    else:
+        if img.mode == "P":
+            img = img.convert("RGBA" if "transparency" in img.info else "RGB")
+        img.save(output_path, format="PNG", optimize=True)
+
+
+def edit_image(
+    input_path: Path,
+    output_path: Path,
+    options: dict[str, Any] | None = None,
+    on_log: LogCallback | None = None,
+) -> EngineResult:
+    """Apply editing, resolution scaling (480p-2160p), and clarity enhancement via Pillow."""
+    opts = options or {}
+    clarity_cfg = resolve_clarity_settings(opts)
+    resolution = str(opts.get("resolution") or "original").lower()
+    aspect_ratio = str(opts.get("aspect_ratio") or "original").lower()
+    rotate = int(opts.get("rotate") or 0)
+    flip_h = bool(opts.get("flip_h", False))
+    flip_v = bool(opts.get("flip_v", False))
+
+    if on_log:
+        on_log("info", f"Loading image in Pillow ({input_path.name}).", 25)
+
+    with Image.open(input_path) as raw_img:
+        img = ImageOps.exif_transpose(raw_img)
+        has_alpha = "A" in img.getbands() or (img.mode == "P" and "transparency" in img.info)
+        if has_alpha:
+            rgba = img.convert("RGBA")
+            alpha_channel: Image.Image | None = rgba.getchannel("A")
+            rgb = rgba.convert("RGB")
+        else:
+            alpha_channel = None
+            rgb = img.convert("RGB")
+
+    # 1. Crop aspect ratio
+    if aspect_ratio in ASPECT_RATIOS:
+        rgb = _center_crop_image(rgb, aspect_ratio)
+        if alpha_channel is not None:
+            alpha_channel = _center_crop_image(alpha_channel, aspect_ratio)
+        if on_log:
+            on_log("info", f"Cropped image to {aspect_ratio} ({rgb.width}x{rgb.height}).", 40)
+
+    # 2. Flip and rotate
+    if flip_h:
+        rgb = ImageOps.mirror(rgb)
+        if alpha_channel is not None:
+            alpha_channel = ImageOps.mirror(alpha_channel)
+    if flip_v:
+        rgb = ImageOps.flip(rgb)
+        if alpha_channel is not None:
+            alpha_channel = ImageOps.flip(alpha_channel)
+    if rotate in {90, 180, 270}:
+        rgb = rgb.rotate(-rotate, expand=True)
+        if alpha_channel is not None:
+            alpha_channel = alpha_channel.rotate(-rotate, expand=True)
+
+    # 3. Denoise before upscaling to prevent noise amplification
+    if clarity_cfg.denoise in {"light", "medium"}:
+        filtered = rgb.filter(ImageFilter.MedianFilter(size=3))
+        blend_alpha = 0.35 if clarity_cfg.denoise == "light" else 0.7
+        rgb = Image.blend(rgb, filtered, blend_alpha)
+        if on_log:
+            on_log("info", f"Applied {clarity_cfg.denoise} noise reduction.", 55)
+
+    # 4. Resolution scaling (480p / 720p / 1080p / 2160p)
+    target_w, target_h = compute_target_size(rgb.width, rgb.height, resolution, ensure_even=False)
+    if (target_w, target_h) != (rgb.width, rgb.height):
+        rgb = rgb.resize((target_w, target_h), Image.Resampling.LANCZOS)
+        if alpha_channel is not None:
+            alpha_channel = alpha_channel.resize((target_w, target_h), Image.Resampling.LANCZOS)
+        if on_log:
+            on_log(
+                "info",
+                f"Resized image to {resolution} ({target_w}x{target_h}) using Lanczos.",
+                70,
+            )
+
+    # 5. Clarity & tonal enhancement
+    if clarity_cfg.auto_tone:
+        toned = ImageOps.autocontrast(rgb, cutoff=0.5)
+        rgb = Image.blend(rgb, toned, 0.4)
+    if clarity_cfg.clarity > 0.0:
+        # Local edge clarity + subtle midtone micro-contrast
+        detail_pct = max(1, int(round(clarity_cfg.clarity * 110)))
+        micro_pct = max(1, int(round(clarity_cfg.clarity * 25)))
+        rgb = rgb.filter(ImageFilter.UnsharpMask(radius=2.2, percent=detail_pct, threshold=2))
+        rgb = rgb.filter(ImageFilter.UnsharpMask(radius=10.0, percent=micro_pct, threshold=0))
+    if clarity_cfg.sharpness != 1.0:
+        rgb = ImageEnhance.Sharpness(rgb).enhance(clarity_cfg.sharpness)
+    if clarity_cfg.contrast != 1.0:
+        rgb = ImageEnhance.Contrast(rgb).enhance(clarity_cfg.contrast)
+    if clarity_cfg.brightness != 1.0:
+        rgb = ImageEnhance.Brightness(rgb).enhance(clarity_cfg.brightness)
+    if clarity_cfg.saturation != 1.0:
+        rgb = ImageEnhance.Color(rgb).enhance(clarity_cfg.saturation)
+
+    if on_log and (
+        clarity_cfg.clarity > 0.0 or clarity_cfg.sharpness != 1.0 or clarity_cfg.auto_tone
+    ):
+        on_log("info", "Applied clarity & detail enhancement filters.", 85)
+
+    final_img: Image.Image = rgb
+    if alpha_channel is not None and output_path.suffix.lower() in {".png", ".webp"}:
+        final_img = rgb.copy()
+        final_img.putalpha(alpha_channel)
+
+    _save_pillow_image(final_img, output_path)
+    preserved = _preserve_metadata(input_path, output_path, "image")
+    custom_meta = opts.get("metadata") if isinstance(opts, dict) else None
+    if (
+        isinstance(custom_meta, dict)
+        and any(str(v or "").strip() for v in custom_meta.values())
+        and apply_custom_metadata(output_path, "image", custom_meta)
+    ):
+        preserved = True
+
+    if on_log:
+        on_log(
+            "info",
+            f"Saved edited image ({final_img.width}x{final_img.height}) as {output_path.suffix}.",
+            96,
+        )
+    return EngineResult(
+        status="completed",
+        exit_code=0,
+        message=f"Image enhanced & exported ({final_img.width}x{final_img.height}).",
+        metadata_preserved=preserved,
+    )
+
+
+def build_ffmpeg_edit_command(
+    ffmpeg_bin: str,
+    input_path: Path,
+    output_path: Path,
+    options: dict[str, Any] | None = None,
+    has_audio: bool = True,
+) -> list[str]:
+    """Build a safe, validated FFmpeg command for short video editing and enhancement."""
+    opts = options or {}
+    clarity_cfg = resolve_clarity_settings(opts)
+    resolution = str(opts.get("resolution") or "original").lower()
+    aspect_ratio = str(opts.get("aspect_ratio") or "original").lower()
+    rotate = int(opts.get("rotate") or 0)
+    flip_h = bool(opts.get("flip_h", False))
+    flip_v = bool(opts.get("flip_v", False))
+    speed = max(0.5, min(2.0, float(opts.get("speed") or 1.0)))
+
+    trim_start = opts.get("trim_start")
+    trim_end = opts.get("trim_end")
+    start_sec = float(trim_start) if trim_start is not None and trim_start != "" else None
+    end_sec = float(trim_end) if trim_end is not None and trim_end != "" else None
+    if start_sec is not None and start_sec < 0:
+        raise ValueError("trim_start must be >= 0.")
+    if end_sec is not None:
+        if end_sec <= 0:
+            raise ValueError("trim_end must be > 0.")
+        if start_sec is not None and end_sec <= start_sec:
+            raise ValueError("trim_end must be greater than trim_start.")
+
+    cmd: list[str] = [ffmpeg_bin, "-y", "-hide_banner", "-loglevel", "error"]
+    if start_sec is not None and start_sec > 0:
+        cmd.extend(["-ss", f"{start_sec:.3f}"])
+    cmd.extend(["-i", str(input_path)])
+    if end_sec is not None:
+        duration_sec = end_sec - (start_sec or 0.0)
+        cmd.extend(["-t", f"{duration_sec:.3f}"])
+
+    vfilters: list[str] = []
+
+    if aspect_ratio in ASPECT_RATIOS:
+        rw, rh = ASPECT_RATIOS[aspect_ratio]
+        vfilters.append(f"crop='trunc(min(iw,ih*{rw}/{rh})/2)*2':'trunc(min(ih,iw*{rh}/{rw})/2)*2'")
+
+    if flip_h:
+        vfilters.append("hflip")
+    if flip_v:
+        vfilters.append("vflip")
+    if rotate == 90:
+        vfilters.append("transpose=1")
+    elif rotate == 180:
+        vfilters.append("transpose=1,transpose=1")
+    elif rotate == 270:
+        vfilters.append("transpose=2")
+
+    if clarity_cfg.denoise == "light":
+        vfilters.append("hqdn3d=1.5:1.5:4:4")
+    elif clarity_cfg.denoise == "medium":
+        vfilters.append("hqdn3d=3.0:2.5:6:6")
+
+    if resolution in RESOLUTION_SHORT_EDGE:
+        target = RESOLUTION_SHORT_EDGE[resolution]
+        vfilters.append(
+            f"scale='if(gte(iw,ih),trunc((iw*{target}/ih+1)/2)*2,{target})':"
+            f"'if(gte(iw,ih),{target},trunc((ih*{target}/iw+1)/2)*2)':flags=lanczos"
+        )
+    else:
+        # Ensure even dimensions required by H.264 yuv420p
+        vfilters.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
+
+    if (
+        clarity_cfg.contrast != 1.0
+        or clarity_cfg.brightness != 1.0
+        or clarity_cfg.saturation != 1.0
+    ):
+        eq_b = max(-1.0, min(1.0, clarity_cfg.brightness - 1.0))
+        eq_c = max(0.0, min(3.0, clarity_cfg.contrast))
+        eq_s = max(0.0, min(3.0, clarity_cfg.saturation))
+        vfilters.append(f"eq=brightness={eq_b:.3f}:contrast={eq_c:.3f}:saturation={eq_s:.3f}")
+
+    if clarity_cfg.clarity > 0.0 or clarity_cfg.sharpness != 1.0:
+        luma_amt = max(-1.5, min(2.5, clarity_cfg.clarity * 0.8 + (clarity_cfg.sharpness - 1.0)))
+        if abs(luma_amt) >= 0.05:
+            vfilters.append(f"unsharp=5:5:{luma_amt:.2f}:5:5:0.0")
+
+    if speed != 1.0:
+        vfilters.append(f"setpts={1.0 / speed:.4f}*PTS")
+
+    cmd.extend(["-vf", ",".join(vfilters)])
+    cmd.extend(["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"])
+
+    if has_audio:
+        if speed != 1.0:
+            cmd.extend(["-af", f"atempo={speed:.4f}", "-c:a", "aac", "-b:a", "192k"])
+        else:
+            cmd.extend(["-c:a", "aac", "-b:a", "192k"])
+
+    if output_path.suffix.lower() in {".mp4", ".mov"}:
+        cmd.extend(["-movflags", "+faststart"])
+
+    cmd.extend(["-progress", "pipe:1", "-nostats", str(output_path)])
+    return cmd
+
+
+def edit_video(
+    input_path: Path,
+    output_path: Path,
+    options: dict[str, Any] | None = None,
+    on_log: LogCallback | None = None,
+) -> EngineResult:
+    """Apply short video editing, clarity enhancement, and 480p-2160p scaling via FFmpeg."""
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        raise EngineError(
+            "FFmpeg is required for video editing and resolution enhancement. "
+            "Install FFmpeg and ensure it is on PATH."
+        )
+
+    opts = options or {}
+    info = probe_media(input_path, "video")
+    has_audio = bool(info.get("has_audio", True))
+    total_dur = float(info.get("duration") or 0.0)
+
+    start_sec = float(opts["trim_start"]) if opts.get("trim_start") not in (None, "") else 0.0
+    end_sec = float(opts["trim_end"]) if opts.get("trim_end") not in (None, "") else total_dur
+    speed = max(0.5, min(2.0, float(opts.get("speed") or 1.0)))
+    effective_dur = max(0.1, (end_sec - start_sec) / speed) if total_dur > 0 else 0.0
+
+    cmd = build_ffmpeg_edit_command(
+        ffmpeg_bin=ffmpeg_bin,
+        input_path=input_path,
+        output_path=output_path,
+        options=opts,
+        has_audio=has_audio,
+    )
+
+    if on_log:
+        res_label = str(opts.get("resolution") or "original")
+        on_log("info", f"Running FFmpeg editor (target resolution: {res_label}).", 20)
+
+    proc = subprocess.Popen(  # noqa: S603
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.PIPE,
+        text=True,
+        shell=False,
+        cwd=str(output_path.parent),
+    )
+
+    last_pct = 20
+    try:
+        if proc.stdout is not None:
+            for raw_line in proc.stdout:
+                line = raw_line.strip()
+                if line.startswith("out_time_us=") and effective_dur > 0 and on_log:
+                    try:
+                        out_us = int(line.split("=", 1)[1])
+                        pct = min(
+                            94, max(20, int(20 + (out_us / 1_000_000.0 / effective_dur) * 74))
+                        )
+                        if pct >= last_pct + 5:
+                            last_pct = pct
+                            on_log("info", f"Encoding video... {pct}%", pct)
+                    except ValueError:
+                        pass
+        stderr_out = proc.stderr.read() if proc.stderr is not None else ""
+        exit_code = proc.wait(timeout=SUBPROCESS_TIMEOUT_VIDEO)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        return EngineResult(
+            status="failed",
+            exit_code=-1,
+            message=f"Video editor timed out after {SUBPROCESS_TIMEOUT_VIDEO} seconds.",
+        )
+
+    if exit_code == 0 and output_path.is_file() and output_path.stat().st_size > 0:
+        preserved = _preserve_metadata(input_path, output_path, "video")
+        custom_meta = opts.get("metadata") if isinstance(opts, dict) else None
+        if (
+            isinstance(custom_meta, dict)
+            and any(str(v or "").strip() for v in custom_meta.values())
+            and apply_custom_metadata(output_path, "video", custom_meta)
+        ):
+            preserved = True
+
+        out_info = probe_media(output_path, "video")
+        dims = (
+            f"{out_info['width']}x{out_info['height']}"
+            if out_info.get("width") and out_info.get("height")
+            else "done"
+        )
+        if on_log:
+            on_log("info", f"Video export complete ({dims}).", 96)
+        return EngineResult(
+            status="completed",
+            exit_code=0,
+            message=f"Video edited & enhanced ({dims}).",
+            metadata_preserved=preserved,
+        )
+
+    lines = stderr_out.strip().splitlines()
+    err_msg = lines[-1] if lines else f"FFmpeg exited {exit_code}"
+    return EngineResult(status="failed", exit_code=exit_code, message=err_msg)
+
+
+def run_media_edit(
+    media_type: str,
+    input_path: Path,
+    output_path: Path,
+    options: dict[str, Any] | None = None,
+    on_log: LogCallback | None = None,
+) -> EngineResult:
+    """Dispatch editing & enhancement to the image (Pillow) or video (FFmpeg) backend."""
+    if media_type == "image":
+        return edit_image(input_path, output_path, options, on_log=on_log)
+    return edit_video(input_path, output_path, options, on_log=on_log)

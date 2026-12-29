@@ -24,7 +24,7 @@ from fastapi import (
 )
 from fastapi.responses import FileResponse, JSONResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
-from pydantic import BaseModel, Field, ValidationError
+from pydantic import BaseModel, Field, ValidationError, model_validator
 
 from clearframe import __app_name__, __author__, __homepage__, __version__
 from clearframe.config import (
@@ -42,6 +42,11 @@ from clearframe.engines import (
     read_media_metadata,
 )
 from clearframe.jobs import JobManager
+from clearframe.media_editor import (
+    get_media_tools_status,
+    probe_media,
+    resolve_output_ext,
+)
 
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
@@ -65,17 +70,58 @@ class MetadataFields(BaseModel):
     comment: str = Field(default="", max_length=400)
 
 
+class EditOptions(BaseModel):
+    resolution: Literal["original", "480p", "720p", "1080p", "2160p"] = "original"
+    clarity_preset: Literal["off", "natural", "crisp", "ultra", "custom"] = "off"
+    clarity: float = Field(default=0.0, ge=0.0, le=2.0)
+    sharpness: float = Field(default=1.0, ge=0.5, le=2.5)
+    contrast: float = Field(default=1.0, ge=0.5, le=2.0)
+    brightness: float = Field(default=1.0, ge=0.5, le=2.0)
+    saturation: float = Field(default=1.0, ge=0.0, le=2.0)
+    denoise: Literal["off", "light", "medium"] = "off"
+    auto_tone: bool = False
+    aspect_ratio: Literal["original", "16:9", "9:16", "1:1", "4:5", "4:3", "3:2"] = "original"
+    rotate: Literal[0, 90, 180, 270] = 0
+    flip_h: bool = False
+    flip_v: bool = False
+    trim_start: float | None = Field(default=None, ge=0.0)
+    trim_end: float | None = Field(default=None, gt=0.0)
+    speed: float = Field(default=1.0, ge=0.5, le=2.0)
+    output_format: Literal["original", "jpg", "jpeg", "png", "webp", "bmp", "mp4", "mov", "mkv"] = (
+        "original"
+    )
+
+    @model_validator(mode="after")
+    def _validate_trim_range(self) -> EditOptions:
+        if (
+            self.trim_start is not None
+            and self.trim_end is not None
+            and self.trim_end <= self.trim_start
+        ):
+            raise ValueError("trim_end must be greater than trim_start.")
+        return self
+
+
+class EnhanceJobRequest(BaseModel):
+    edit: EditOptions = Field(default_factory=EditOptions)
+    metadata: MetadataFields = Field(default_factory=MetadataFields)
+    use_source: Literal["output", "input"] = "output"
+
+
 class ImageJobOptions(BaseModel):
+    mode: Literal["watermark", "edit", "watermark_and_edit"] = "watermark"
     denoise: Literal["ai", "ns", "telea", "soft", "off"] = "off"
     sigma: float = Field(default=50.0, ge=1.0, le=150.0)
     strength: float = Field(default=120.0, ge=0.0, le=300.0)
     threshold: float = Field(default=0.25, ge=0.0, le=1.0)
     force: bool = False
     legacy: bool = False
+    edit: EditOptions = Field(default_factory=EditOptions)
     metadata: MetadataFields = Field(default_factory=MetadataFields)
 
 
 class VideoJobOptions(BaseModel):
+    mode: Literal["watermark", "edit", "watermark_and_edit"] = "watermark"
     legacy: bool = False
     ml: bool = False
     cpu: bool = False
@@ -83,6 +129,7 @@ class VideoJobOptions(BaseModel):
     variant: Literal["auto", "720p-1", "720p-2"] = "auto"
     region: str = ""
     veo_alpha: float | None = Field(default=None, ge=0.05, le=3.0)
+    edit: EditOptions = Field(default_factory=EditOptions)
     metadata: MetadataFields = Field(default_factory=MetadataFields)
 
 
@@ -193,6 +240,7 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
             "homepage": __homepage__,
             "data_dir": str(p.data_dir),
             "engines": engines,
+            "media_tools": get_media_tools_status(),
             "stats": jobs_summary["stats"],
         }
 
@@ -204,6 +252,7 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
             "data_dir": str(p.data_dir),
             "jobs_dir": str(p.jobs_dir),
             "engines": get_engines_status(p),
+            "media_tools": get_media_tools_status(),
         }
 
     @app.post("/api/settings")
@@ -220,6 +269,11 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
                 raise HTTPException(status_code=400, detail="Invalid region format.")
             try:
                 payload["video"] = VideoJobOptions(**payload["video"]).model_dump()
+            except ValidationError as exc:
+                raise HTTPException(status_code=400, detail=exc.errors()) from exc
+        if "edit" in payload and isinstance(payload["edit"], dict):
+            try:
+                payload["edit"] = EditOptions(**payload["edit"]).model_dump()
             except ValidationError as exc:
                 raise HTTPException(status_code=400, detail=exc.errors()) from exc
         updated = save_settings(payload, p)
@@ -309,6 +363,15 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
                     validated_opts = VideoJobOptions(**raw_opts).model_dump()
                 except ValidationError as exc:
                     raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+            try:
+                resolve_output_ext(
+                    media_type,
+                    canonical_ext,
+                    validated_opts.get("edit", {}).get("output_format"),
+                )
+            except ValueError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
 
             final_input = job_dir / f"input{canonical_ext}"
             temp_path.replace(final_input)
@@ -487,6 +550,78 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
             "updated": changed,
             "output_metadata": read_media_metadata(out_path),
         }
+
+    @app.get("/api/jobs/{job_id}/info")
+    def job_info_route(job_id: str, request: Request) -> dict[str, Any]:
+        paths_info = _manager(request).get_job_paths(job_id)
+        if paths_info is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        _, in_path, out_path, media_type = paths_info
+        return {
+            "media_type": media_type,
+            "input": probe_media(in_path, media_type),
+            "output": probe_media(out_path, media_type) if out_path else {},
+        }
+
+    @app.post("/api/jobs/{job_id}/enhance", status_code=202)
+    def enhance_existing_job_route(
+        job_id: str,
+        payload: EnhanceJobRequest,
+        request: Request,
+    ) -> dict[str, Any]:
+        p = _paths(request)
+        m = _manager(request)
+        paths_info = m.get_job_paths(job_id)
+        if paths_info is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        filename, in_path, out_path, media_type = paths_info
+        source_path = (
+            out_path
+            if payload.use_source == "output" and out_path is not None and out_path.is_file()
+            else in_path
+        )
+        if not source_path.is_file():
+            raise HTTPException(status_code=404, detail="Source media file not found.")
+
+        src_ext = source_path.suffix.lower()
+        try:
+            resolve_output_ext(media_type, src_ext, payload.edit.output_format)
+        except ValueError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        new_id = str(uuid.uuid4())
+        new_dir = p.jobs_dir / new_id
+        new_dir.mkdir(parents=True, exist_ok=True)
+        dest_input = new_dir / f"input{src_ext}"
+        try:
+            shutil.copy2(source_path, dest_input)
+            digest = hashlib.sha256()
+            with dest_input.open("rb") as fh:
+                for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+                    digest.update(chunk)
+            size_bytes = dest_input.stat().st_size
+        except Exception as exc:
+            shutil.rmtree(new_dir, ignore_errors=True)
+            raise HTTPException(status_code=500, detail=f"Failed to stage media: {exc}") from exc
+
+        stem = Path(filename).stem
+        res_tag = payload.edit.resolution
+        label_suffix = f"_{res_tag}" if res_tag != "original" else "_edited"
+        new_filename = sanitize_filename(f"{stem}{label_suffix}{src_ext}")
+        return m.create_job(
+            job_id=new_id,
+            filename=new_filename,
+            media_type=media_type,
+            ext=src_ext,
+            size_bytes=size_bytes,
+            sha256=digest.hexdigest(),
+            options={
+                "mode": "edit",
+                "edit": payload.edit.model_dump(),
+                "metadata": payload.metadata.model_dump(),
+            },
+            input_path=dest_input,
+        )
 
     @app.post("/api/jobs/{job_id}/retry")
     def retry_job_route(job_id: str, request: Request) -> dict[str, Any]:

@@ -16,6 +16,26 @@ SUBPROCESS_TIMEOUT_VIDEO = 3600
 ALLOWED_IMAGE_EXTS = {".jpg", ".jpeg", ".png", ".webp", ".bmp"}
 ALLOWED_VIDEO_EXTS = {".mp4", ".mov", ".mkv"}
 
+DEFAULT_EDIT_OPTIONS: dict[str, object] = {
+    "resolution": "original",
+    "clarity_preset": "off",
+    "clarity": 0.0,
+    "sharpness": 1.0,
+    "contrast": 1.0,
+    "brightness": 1.0,
+    "saturation": 1.0,
+    "denoise": "off",
+    "auto_tone": False,
+    "aspect_ratio": "original",
+    "rotate": 0,
+    "flip_h": False,
+    "flip_v": False,
+    "trim_start": None,
+    "trim_end": None,
+    "speed": 1.0,
+    "output_format": "original",
+}
+
 DEFAULT_SETTINGS: dict[str, object] = {
     "image": {
         "denoise": "off",
@@ -34,6 +54,7 @@ DEFAULT_SETTINGS: dict[str, object] = {
         "region": "",
         "veo_alpha": None,
     },
+    "edit": dict(DEFAULT_EDIT_OPTIONS),
 }
 
 
@@ -88,7 +109,7 @@ def load_settings(paths: AppPaths | None = None) -> dict[str, object]:
         try:
             saved = json.loads(resolved.settings_path.read_text(encoding="utf-8"))
             if isinstance(saved, dict):
-                for section in ("image", "video"):
+                for section in ("image", "video", "edit"):
                     if isinstance(saved.get(section), dict):
                         merged[section].update(saved[section])
         except (OSError, json.JSONDecodeError):
@@ -99,7 +120,7 @@ def load_settings(paths: AppPaths | None = None) -> dict[str, object]:
 def save_settings(payload: dict[str, object], paths: AppPaths | None = None) -> dict[str, object]:
     resolved = paths or AppPaths.resolve()
     current = load_settings(resolved)
-    for section in ("image", "video"):
+    for section in ("image", "video", "edit"):
         if isinstance(payload.get(section), dict):
             current[section].update(payload[section])
     resolved.settings_path.write_text(json.dumps(current, indent=2), encoding="utf-8")
