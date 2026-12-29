@@ -61,3 +61,23 @@ class EventItem(BaseModel):
     step: str
     message: str
     progress: int = Field(ge=0, le=100)
+
+
+class InspectResponse(BaseModel):
+    jobId: str
+
+
+class JobDetailResponse(BaseModel):
+    id: str
+    filename: str
+    mime: str
+    size: int
+    sha256: str
+    status: JobStatus
+    verdict: VerdictType | None = None
+    explanation: str | None = None
+    created_at: datetime
+    evidence: list[EvidenceItem] = Field(default_factory=list)
+    events: list[EventItem] = Field(default_factory=list)
+    has_output: bool = False
+    error_message: str | None = None
