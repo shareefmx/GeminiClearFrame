@@ -62,7 +62,8 @@
 
 | Before (With Watermark) | After (Cleaned by GeminiClearFrame) |
 | :---: | :---: |
-| <img src="assets/video-before.gif" alt="10-second video before watermark removal" width="420" /> | <img src="assets/video-after.gif" alt="10-second video after watermark removal" width="420" /> |
+| <img src="assets/video-before.gif" alt="Landscape 10-second video before watermark removal" width="420" /> | <img src="assets/video-after.gif" alt="Landscape 10-second video after watermark removal" width="420" /> |
+| <img src="assets/video2-before.gif" alt="Vertical 10-second video before watermark removal" width="260" /> | <img src="assets/video2-after.gif" alt="Vertical 10-second video after watermark removal" width="260" /> |
 
 ---
 
@@ -149,8 +150,10 @@ GeminiClearFrame/
 │   ├── image-after.jpg       # Cleaned sample image 1
 │   ├── image2-before.jpg     # Sample image 2 with corner watermark
 │   ├── image2-after.jpg      # Cleaned sample image 2
-│   ├── video-before.gif      # 10s video comparison (before)
-│   └── video-after.gif       # 10s video comparison (after)
+│   ├── video-before.gif      # 10s landscape video comparison (before)
+│   ├── video-after.gif       # 10s landscape video comparison (after)
+│   ├── video2-before.gif     # 10s vertical video comparison (before)
+│   └── video2-after.gif      # 10s vertical video comparison (after)
 ├── clearframe/
 │   ├── cli.py                # Global CLI launcher (`geminiclearframe` / `clearframe`)
 │   ├── config.py             # OS user data paths & settings defaults
