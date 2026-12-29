@@ -21,6 +21,7 @@ class Settings(BaseSettings):
 
     data_dir: Path = Field(default_factory=lambda: Path(__file__).resolve().parents[2] / "data")
     database_url: str | None = None
+    static_dir: Path | None = None
 
     max_image_size_bytes: int = 25 * 1024 * 1024
     max_video_size_bytes: int = 500 * 1024 * 1024

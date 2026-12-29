@@ -32,7 +32,7 @@ export class ApiClientError extends Error {
 
 export async function apiFetch<T>(
   path: string,
-  schema: z.ZodType<T, z.ZodTypeDef, unknown>,
+  schema: z.ZodType<T>,
   init?: RequestInit,
 ): Promise<T> {
   const response = await fetch(path, init);
