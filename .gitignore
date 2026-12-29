@@ -3,6 +3,13 @@ __pycache__/
 *.py[codz]
 *$py.class
 
+# React frontend and local application data
+node_modules/
+frontend/dist/
+.env
+*.db
+uploads/
+
 # C extensions
 *.so
 
