@@ -17,7 +17,6 @@ const ROUTE_TITLES: Record<string, string> = {
   '/batch': 'Batch Processing',
   '/history': 'Processing History',
   '/logs': 'Live Logs',
-  '/repo-notes': 'Repo Notes',
   '/settings': 'Settings',
   '/help': 'Help & Documentation',
 };

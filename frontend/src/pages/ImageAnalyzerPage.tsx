@@ -248,7 +248,7 @@ export function ImageAnalyzerPage() {
         </Card>
 
         <div style={{ display: 'grid', gap: 16 }}>
-          <Card title="Watermark Analysis" subtitle="GeminiWatermarkTool-compatible read-only 3-stage NCC">
+          <Card title="Watermark Analysis" subtitle="Read-only 3-stage corner NCC detection">
             {!job ? (
               <p style={{ margin: 0, color: 'var(--muted)' }}>Awaiting image analysis.</p>
             ) : (

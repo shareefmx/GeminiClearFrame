@@ -35,26 +35,25 @@ export function HelpPage() {
           </p>
         </Card>
 
-        <Card title="allenk/GeminiWatermarkTool (MIT License)">
+        <Card title="Read-Only Image Watermark Analysis">
           <p style={{ marginTop: 0 }}>
-            <code>GeminiWatermarkTool</code> (Copyright 2024 AllenK) uses three-stage NCC detection
-            (Spatial NCC, Gradient NCC, Variance Analysis) across V2 (Gemini 3.5+) and V1 (Legacy)
-            corner profiles.
+            MediaLens inspects bottom-right image regions using three-stage Normalized Cross-Correlation
+            (Spatial NCC, Gradient NCC, and Variance Analysis) across V2 and V1 corner profiles.
           </p>
           <p style={{ marginBottom: 0, color: 'var(--muted)' }}>
-            MediaLens adapts the read-only three-stage detection pipeline and strictly preserves
-            visible and invisible attribution watermarks.
+            Analysis is strictly read-only and never modifies pixels or strips visible or invisible
+            attribution watermarks.
           </p>
         </Card>
 
-        <Card title="allenk/VeoWatermarkRemover">
+        <Card title="Read-Only Video Timeline Probe">
           <p style={{ marginTop: 0 }}>
-            <code>VeoWatermarkRemover</code> distributes binary releases using a 12-frame
-            multi-frame detection probe and smart bottom-right search across MP4 timelines.
+            Video inspection uses FFprobe for stream metadata and extracts up to 12 evenly spaced
+            keyframes across the timeline for bottom-right pattern analysis.
           </p>
           <p style={{ marginBottom: 0, color: 'var(--muted)' }}>
-            MediaLens implements a compatible read-only 12-frame FFmpeg + OpenCV probe in{' '}
-            <code>video_adapter.py</code> without modifying video frames or stripping SynthID.
+            All video checks run in <code>video_adapter.py</code> without re-encoding, altering frames,
+            or modifying invisible watermarks such as SynthID.
           </p>
         </Card>
 

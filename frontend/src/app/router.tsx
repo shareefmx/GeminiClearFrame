@@ -10,7 +10,6 @@ import { LiveLogsPage } from '../pages/LiveLogsPage';
 import { MetadataInspectorPage } from '../pages/MetadataInspectorPage';
 import { OverviewPage } from '../pages/OverviewPage';
 import { PrivacyCleanupPage } from '../pages/PrivacyCleanupPage';
-import { RepoNotesPage } from '../pages/RepoNotesPage';
 import { SettingsPage } from '../pages/SettingsPage';
 import { VideoAnalyzerPage } from '../pages/VideoAnalyzerPage';
 
@@ -29,7 +28,6 @@ export const router = createBrowserRouter([
       { path: 'history', element: <HistoryPage /> },
       { path: 'logs', element: <LiveLogsPage /> },
       { path: 'inspect', element: <InspectPage /> },
-      { path: 'repo-notes', element: <RepoNotesPage /> },
       { path: 'settings', element: <SettingsPage /> },
       { path: 'help', element: <HelpPage /> },
     ],
