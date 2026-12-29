@@ -131,3 +131,51 @@ export const JobDetailSchema = z.object({
 });
 
 export type JobDetail = z.infer<typeof JobDetailSchema>;
+
+export const HistoryItemSchema = z.object({
+  id: z.string(),
+  filename: z.string(),
+  mime: z.string(),
+  size: z.number(),
+  sha256: z.string(),
+  status: z.enum(['queued', 'running', 'completed', 'failed']),
+  verdict: VerdictSchema.nullable().optional(),
+  created_at: z.string(),
+  has_output: z.boolean(),
+});
+
+export type HistoryItem = z.infer<typeof HistoryItemSchema>;
+
+export const HistoryStatsSchema = z.object({
+  total_inspected: z.number(),
+  ai_generated: z.number(),
+  ai_edited: z.number(),
+  likely_ai_generated: z.number(),
+  could_not_verify: z.number(),
+  no_markers_found: z.number(),
+});
+
+export const RecentActivitySchema = z.object({
+  job_id: z.string(),
+  filename: z.string(),
+  level: z.enum(['info', 'success', 'warning', 'error']),
+  step: z.string(),
+  message: z.string(),
+  created_at: z.string(),
+});
+
+export const HistoryResponseSchema = z.object({
+  items: z.array(HistoryItemSchema),
+  total: z.number(),
+  page: z.number(),
+  page_size: z.number(),
+  stats: HistoryStatsSchema,
+  recent_activity: z.array(RecentActivitySchema).default([]),
+});
+
+export type HistoryResponse = z.infer<typeof HistoryResponseSchema>;
+
+export const DeleteJobResponseSchema = z.object({
+  deleted: z.boolean(),
+  id: z.string(),
+});
