@@ -24,7 +24,6 @@
 <p>
   <a href="https://shareefmottath.tech">Website</a> ·
   <a href="#features">Features</a> ·
-  <a href="#preview">Preview</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#output-resolution">Output Resolution</a> ·
   <a href="#cli-reference">CLI Reference</a> ·
@@ -48,14 +47,6 @@
 - **Interactive Workspace:** Interactive image Before/After comparison slider, side-by-side video playback, probed input/output media dimensions, and a live SSE streaming log modal.
 - **Persistent Queue & EXIF/XMP Safety:** SQLite-backed history with search, filtering, sorting, retry, and deletion. Originals are never overwritten, and EXIF/XMP tags are preserved and editable.
 - **Pinned Engine Integrity:** Processing binaries are stored per OS in your user data folder and verified against pinned SHA-256 checksums before installation.
-
----
-
-## Preview
-
-<div align="center">
-  <img src="assets/preview.svg" alt="GeminiClearFrame Dashboard Preview" width="900" />
-</div>
 
 ---
 
@@ -137,8 +128,7 @@ Scale images or videos cleanly in **Clean + Scale** or **Scale Only** mode while
 ```text
 GeminiClearFrame/
 ├── assets/
-│   ├── logo.png              # Project logo
-│   └── preview.svg           # Dashboard preview graphic
+│   └── logo.png              # Project logo
 ├── clearframe/
 │   ├── cli.py                # Global CLI launcher (`geminiclearframe` / `clearframe`)
 │   ├── config.py             # OS user data paths & settings defaults
@@ -184,7 +174,6 @@ uv tool install --force .
 
 ---
 
-## License & Third-Party Notices
+## License
 
-- Built by **Muhammed Shareef M** ([shareefmottath.tech](https://shareefmottath.tech) · [@shareefmx](https://github.com/shareefmx)) under the [MIT License](LICENSE).
-- Third-party copyrights and full license texts are preserved in [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+Built by **Muhammed Shareef M** ([shareefmottath.tech](https://shareefmottath.tech) · [@shareefmx](https://github.com/shareefmx)) under the [MIT License](LICENSE).
