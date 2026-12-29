@@ -1,0 +1,61 @@
+{
+  "schema_version": "1.0",
+  "engines": {
+    "image": {
+      "version": "v0.3.2",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2024 AllenK (Kwyshell)",
+      "platforms": {
+        "darwin": {
+          "arches": ["arm64", "x86_64"],
+          "asset": "GeminiWatermarkTool-macOS-Universal.zip",
+          "url": "https://github.com/allenk/GeminiWatermarkTool/releases/download/v0.3.2/GeminiWatermarkTool-macOS-Universal.zip",
+          "sha256": "2c32078282b08587eef6c7a0c32dd4464dd234d0df3d9a03939b43388e5875e7",
+          "executable": "GeminiWatermarkTool"
+        },
+        "linux": {
+          "arches": ["x86_64"],
+          "asset": "GeminiWatermarkTool-Linux-x64.zip",
+          "url": "https://github.com/allenk/GeminiWatermarkTool/releases/download/v0.3.2/GeminiWatermarkTool-Linux-x64.zip",
+          "sha256": "200433a9bc7282ce1f0c99f1b49964601a2a2e339d29e5d3f624773d295c3434",
+          "executable": "GeminiWatermarkTool"
+        },
+        "windows": {
+          "arches": ["x86_64"],
+          "asset": "GeminiWatermarkTool-Windows-x64.zip",
+          "url": "https://github.com/allenk/GeminiWatermarkTool/releases/download/v0.3.2/GeminiWatermarkTool-Windows-x64.zip",
+          "sha256": "1c6734a6503ee6e34a424e8bf6c8db2db18e2afb286cb0c8622b8a1015abb6eb",
+          "executable": "GeminiWatermarkTool.exe"
+        }
+      }
+    },
+    "video": {
+      "version": "v0.6.5-demo",
+      "license": "MIT",
+      "copyright": "Copyright (c) 2024 AllenK (Kwyshell)",
+      "platforms": {
+        "darwin": {
+          "arches": ["arm64", "x86_64"],
+          "asset": "GeminiWatermarkTool-macOS-Universal-Video.zip",
+          "url": "https://github.com/allenk/VeoWatermarkRemover/releases/download/v0.6.5-demo/GeminiWatermarkTool-macOS-Universal-Video.zip",
+          "sha256": "1998739f3a881d4cd9894b087a3eccba03d22b02bbcd9cfcc70dbeacf5aa6280",
+          "executable": "GeminiWatermarkTool-Video"
+        },
+        "linux": {
+          "arches": ["x86_64"],
+          "asset": "GeminiWatermarkTool-Linux-x64-Video.zip",
+          "url": "https://github.com/allenk/VeoWatermarkRemover/releases/download/v0.6.5-demo/GeminiWatermarkTool-Linux-x64-Video.zip",
+          "sha256": "958a8f429208848af55d461754a81d5c5703301a61ac66d045831c5a9622654",
+          "executable": "GeminiWatermarkTool-Video"
+        },
+        "windows": {
+          "arches": ["x86_64"],
+          "asset": "GeminiWatermarkTool-Windows-x64-Video.zip",
+          "url": "https://github.com/allenk/VeoWatermarkRemover/releases/download/v0.6.5-demo/GeminiWatermarkTool-Windows-x64-Video.zip",
+          "sha256": "542d413f0cc0467e90bc0a13a197df55a811fce312f3f0fb6a151f548e2964a0",
+          "executable": "GeminiWatermarkTool-Video.exe"
+        }
+      }
+    }
+  }
+}

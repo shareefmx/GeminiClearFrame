@@ -1,0 +1,592 @@
+from __future__ import annotations
+
+import hashlib
+import json
+import os
+import platform
+import re
+import shutil
+import struct
+import subprocess
+import sys
+import tempfile
+import zipfile
+from collections.abc import Callable
+from dataclasses import dataclass
+from datetime import UTC, datetime
+from pathlib import Path
+from typing import Any
+
+import httpx
+
+from clearframe.config import SUBPROCESS_TIMEOUT_IMAGE, SUBPROCESS_TIMEOUT_VIDEO, AppPaths
+
+LogCallback = Callable[[str, str, int | None], None]
+
+_DENOISE_MODES = {"ai", "ns", "telea", "soft", "off"}
+_VIDEO_VARIANTS = {"auto", "720p-1", "720p-2"}
+_REGION_RE = re.compile(r"^(?:\d+,\d+,\d+,\d+|br:(?:\d+,\d+|auto),\d+,\d+)$")
+_PROGRESS_RE = re.compile(r"(\d{1,3})%\s*\((\d+)/(\d+)\)")
+
+
+class EngineError(RuntimeError):
+    """Raised when engine discovery, download, verification, or invocation fails."""
+
+
+@dataclass(frozen=True)
+class PlatformAsset:
+    engine: str
+    version: str
+    asset: str
+    url: str
+    sha256: str
+    executable: str
+
+
+@dataclass(frozen=True)
+class EngineResult:
+    status: str  # "completed" | "skipped" | "failed"
+    exit_code: int
+    message: str
+    metadata_preserved: bool = False
+
+
+def get_manifest_path() -> Path:
+    pkg_path = Path(__file__).resolve().parent / "engines.json"
+    if pkg_path.exists():
+        return pkg_path
+    root_path = Path(__file__).resolve().parents[1] / "engines.json"
+    if root_path.exists():
+        return root_path
+    raise EngineError("engines.json manifest was not found.")
+
+
+def load_manifest() -> dict[str, Any]:
+    path = get_manifest_path()
+    try:
+        data = json.loads(path.read_text(encoding="utf-8"))
+    except (OSError, json.JSONDecodeError) as exc:
+        raise EngineError(f"Failed to read engines.json: {exc}") from exc
+    if not isinstance(data, dict) or "engines" not in data:
+        raise EngineError("Invalid engines.json format.")
+    return data
+
+
+def detect_platform() -> tuple[str, str]:
+    raw_sys = platform.system().lower()
+    if raw_sys == "darwin":
+        os_key = "darwin"
+    elif raw_sys == "windows":
+        os_key = "windows"
+    elif raw_sys == "linux":
+        os_key = "linux"
+    else:
+        os_key = raw_sys
+
+    raw_arch = platform.machine().lower()
+    if raw_arch in {"amd64", "x86_64", "x64"}:
+        arch_key = "x86_64"
+    elif raw_arch in {"arm64", "aarch64"}:
+        arch_key = "arm64"
+    else:
+        arch_key = raw_arch
+    return os_key, arch_key
+
+
+def resolve_platform_asset(
+    engine: str,
+    os_key: str | None = None,
+    arch_key: str | None = None,
+) -> PlatformAsset:
+    manifest = load_manifest()
+    engines_map = manifest.get("engines", {})
+    if engine not in engines_map:
+        raise EngineError(f"Unknown engine '{engine}'.")
+    entry = engines_map[engine]
+    detected_os, detected_arch = detect_platform()
+    target_os = os_key or detected_os
+    target_arch = arch_key or detected_arch
+    platforms = entry.get("platforms", {})
+    if target_os not in platforms:
+        raise EngineError(
+            f"Unsupported OS '{target_os}' for {engine} engine. Supported: {', '.join(platforms)}."
+        )
+    spec = platforms[target_os]
+    allowed_arches = spec.get("arches", [])
+    if allowed_arches and target_arch not in allowed_arches:
+        raise EngineError(
+            f"Unsupported architecture '{target_arch}' on {target_os} for {engine} engine."
+        )
+    return PlatformAsset(
+        engine=engine,
+        version=str(entry["version"]),
+        asset=str(spec["asset"]),
+        url=str(spec["url"]),
+        sha256=str(spec["sha256"]).lower(),
+        executable=str(spec["executable"]),
+    )
+
+
+def compute_sha256(path: Path) -> str:
+    digest = hashlib.sha256()
+    with path.open("rb") as fh:
+        for chunk in iter(lambda: fh.read(1024 * 1024), b""):
+            digest.update(chunk)
+    return digest.hexdigest().lower()
+
+
+def _install_meta_path(paths: AppPaths, engine: str) -> Path:
+    return paths.engines_dir / engine / ".installed.json"
+
+
+def get_installed_executable(engine: str, paths: AppPaths | None = None) -> Path | None:
+    resolved = paths or AppPaths.resolve()
+    spec = resolve_platform_asset(engine)
+    exe_path = resolved.engines_dir / engine / spec.executable
+    meta_path = _install_meta_path(resolved, engine)
+    if not exe_path.is_file() or not meta_path.is_file():
+        return None
+    try:
+        meta = json.loads(meta_path.read_text(encoding="utf-8"))
+        if meta.get("version") != spec.version or meta.get("archive_sha256") != spec.sha256:
+            return None
+    except (OSError, json.JSONDecodeError):
+        return None
+    return exe_path
+
+
+def get_engines_status(paths: AppPaths | None = None) -> dict[str, dict[str, Any]]:
+    resolved = paths or AppPaths.resolve()
+    os_key, arch_key = detect_platform()
+    status: dict[str, dict[str, Any]] = {}
+    for name in ("image", "video"):
+        try:
+            spec = resolve_platform_asset(name, os_key, arch_key)
+            exe = get_installed_executable(name, resolved)
+            meta: dict[str, Any] = {}
+            meta_file = _install_meta_path(resolved, name)
+            if meta_file.is_file():
+                try:
+                    meta = json.loads(meta_file.read_text(encoding="utf-8"))
+                except (OSError, json.JSONDecodeError):
+                    meta = {}
+            status[name] = {
+                "installed": exe is not None,
+                "version": spec.version,
+                "asset": spec.asset,
+                "sha256": spec.sha256,
+                "executable": exe.name if exe else spec.executable,
+                "installed_at": meta.get("installed_at"),
+                "supported": True,
+                "platform": f"{os_key}/{arch_key}",
+            }
+        except EngineError as exc:
+            status[name] = {
+                "installed": False,
+                "version": None,
+                "asset": None,
+                "sha256": None,
+                "executable": None,
+                "installed_at": None,
+                "supported": False,
+                "error": str(exc),
+                "platform": f"{os_key}/{arch_key}",
+            }
+    return status
+
+
+def _safe_extract_zip(archive_path: Path, dest_dir: Path, expected_exe: str) -> Path:
+    dest_root = dest_dir.resolve()
+    found: Path | None = None
+    with zipfile.ZipFile(archive_path, "r") as zf:
+        for member in zf.infolist():
+            if member.is_dir():
+                continue
+            member_path = Path(member.filename)
+            if member_path.is_absolute() or ".." in member_path.parts:
+                raise EngineError(f"Unsafe archive entry path: {member.filename}")
+            target = (dest_root / member.filename).resolve()
+            if not target.is_relative_to(dest_root):
+                raise EngineError(f"Archive path escapes target folder: {member.filename}")
+            target.parent.mkdir(parents=True, exist_ok=True)
+            with zf.open(member, "r") as src, target.open("wb") as dst:
+                shutil.copyfileobj(src, dst)
+            if target.name == expected_exe or target.name.lower() == expected_exe.lower():
+                found = target
+    if found is None:
+        raise EngineError(f"Archive did not contain expected binary '{expected_exe}'.")
+    return found
+
+
+def install_engine(
+    engine: str,
+    paths: AppPaths | None = None,
+    force: bool = False,
+    progress_cb: Callable[[str], None] | None = None,
+) -> Path:
+    resolved = paths or AppPaths.resolve()
+    spec = resolve_platform_asset(engine)
+    if not force:
+        existing = get_installed_executable(engine, resolved)
+        if existing is not None:
+            return existing
+
+    target_dir = resolved.engines_dir / engine
+    if progress_cb:
+        progress_cb(f"Downloading {spec.asset} ({spec.version})...")
+
+    with tempfile.TemporaryDirectory(prefix="clearframe_dl_") as tmp:
+        tmp_dir = Path(tmp)
+        zip_path = tmp_dir / spec.asset
+        extract_dir = tmp_dir / "extracted"
+        extract_dir.mkdir(parents=True, exist_ok=True)
+
+        digest = hashlib.sha256()
+        try:
+            with httpx.stream("GET", spec.url, follow_redirects=True, timeout=180.0) as resp:
+                resp.raise_for_status()
+                with zip_path.open("wb") as fh:
+                    for chunk in resp.iter_bytes(chunk_size=1024 * 256):
+                        fh.write(chunk)
+                        digest.update(chunk)
+        except httpx.HTTPError as exc:
+            raise EngineError(f"Failed to download {spec.asset}: {exc}") from exc
+
+        actual_sha = digest.hexdigest().lower()
+        if actual_sha != spec.sha256:
+            raise EngineError(
+                f"SHA-256 verification failed for {spec.asset}: "
+                f"expected {spec.sha256}, got {actual_sha}."
+            )
+
+        if progress_cb:
+            progress_cb(f"Verified SHA-256 for {spec.asset}; extracting...")
+        extracted_exe = _safe_extract_zip(zip_path, extract_dir, spec.executable)
+
+        stage_dir = resolved.engines_dir / f".{engine}.staging"
+        if stage_dir.exists():
+            shutil.rmtree(stage_dir)
+        stage_dir.mkdir(parents=True, exist_ok=True)
+
+        final_exe_in_stage = stage_dir / spec.executable
+        shutil.copy2(extracted_exe, final_exe_in_stage)
+
+        if os.name != "nt":
+            os.chmod(final_exe_in_stage, 0o700)
+        if sys.platform == "darwin" and shutil.which("xattr"):
+            subprocess.run(
+                ["xattr", "-dr", "com.apple.quarantine", str(final_exe_in_stage)],
+                capture_output=True,
+                check=False,
+                shell=False,
+            )
+
+        meta = {
+            "engine": engine,
+            "version": spec.version,
+            "asset": spec.asset,
+            "archive_sha256": actual_sha,
+            "binary_sha256": compute_sha256(final_exe_in_stage),
+            "installed_at": datetime.now(UTC).isoformat(),
+        }
+        (stage_dir / ".installed.json").write_text(json.dumps(meta, indent=2), encoding="utf-8")
+
+        if target_dir.exists():
+            shutil.rmtree(target_dir)
+        stage_dir.rename(target_dir)
+
+    final_exe = target_dir / spec.executable
+    if progress_cb:
+        progress_cb(f"Installed {engine} engine {spec.version} successfully.")
+    return final_exe
+
+
+def ensure_all_engines(
+    paths: AppPaths | None = None,
+    force: bool = False,
+    progress_cb: Callable[[str], None] | None = None,
+) -> dict[str, Path]:
+    resolved = paths or AppPaths.resolve()
+    return {
+        "image": install_engine("image", resolved, force=force, progress_cb=progress_cb),
+        "video": install_engine("video", resolved, force=force, progress_cb=progress_cb),
+    }
+
+
+def _validate_float(value: Any, name: str, lo: float, hi: float) -> float:
+    try:
+        num = float(value)
+    except (TypeError, ValueError) as exc:
+        raise ValueError(f"{name} must be a number.") from exc
+    if num < lo or num > hi:
+        raise ValueError(f"{name} must be between {lo} and {hi}.")
+    return num
+
+
+def build_image_command(
+    binary: Path,
+    input_path: Path,
+    output_path: Path,
+    options: dict[str, Any] | None = None,
+) -> list[str]:
+    opts = options or {}
+    cmd = [
+        str(binary),
+        "-i",
+        str(input_path),
+        "-o",
+        str(output_path),
+        "--no-banner",
+    ]
+    denoise = str(opts.get("denoise", "off")).lower()
+    if denoise not in _DENOISE_MODES:
+        raise ValueError(f"Unsupported denoise mode '{denoise}'.")
+    if denoise != "off":
+        cmd.extend(["--denoise", denoise])
+
+    if opts.get("sigma") is not None and opts.get("sigma") != "":
+        sigma = _validate_float(opts["sigma"], "sigma", 1.0, 150.0)
+        cmd.extend(["--sigma", f"{sigma:g}"])
+
+    if opts.get("strength") is not None and opts.get("strength") != "":
+        strength = _validate_float(opts["strength"], "strength", 0.0, 300.0)
+        cmd.extend(["--strength", f"{strength:g}"])
+
+    if opts.get("threshold") is not None and opts.get("threshold") != "":
+        threshold = _validate_float(opts["threshold"], "threshold", 0.0, 1.0)
+        cmd.extend(["--threshold", f"{threshold:g}"])
+
+    if bool(opts.get("force")):
+        cmd.append("--force")
+
+    if bool(opts.get("legacy")):
+        cmd.append("--legacy")
+
+    return cmd
+
+
+def build_video_command(
+    binary: Path,
+    input_path: Path,
+    output_path: Path,
+    options: dict[str, Any] | None = None,
+) -> list[str]:
+    opts = options or {}
+    cmd = [
+        str(binary),
+        "-i",
+        str(input_path),
+        "-o",
+        str(output_path),
+        "--no-banner",
+    ]
+
+    if bool(opts.get("legacy")):
+        cmd.append("--legacy")
+
+    if bool(opts.get("ml")):
+        cmd.append("--ml")
+
+    if bool(opts.get("cpu")):
+        cmd.append("--cpu")
+
+    if opts.get("sigma") is not None and opts.get("sigma") != "":
+        sigma = _validate_float(opts["sigma"], "sigma", 1.0, 150.0)
+        cmd.extend(["--sigma", f"{sigma:g}"])
+
+    variant = str(opts.get("variant", "auto"))
+    if variant not in _VIDEO_VARIANTS:
+        raise ValueError(f"Unsupported video variant '{variant}'.")
+    if variant != "auto":
+        cmd.extend(["--variant", variant])
+
+    region = str(opts.get("region") or "").strip()
+    if region:
+        if not _REGION_RE.match(region):
+            raise ValueError("region must match 'x,y,w,h', 'br:mx,my,w,h', or 'br:auto,w,h'.")
+        cmd.extend(["--region", region])
+
+    if opts.get("veo_alpha") is not None and opts.get("veo_alpha") != "":
+        alpha = _validate_float(opts["veo_alpha"], "veo_alpha", 0.05, 3.0)
+        cmd.extend(["--veo-alpha", f"{alpha:g}"])
+
+    return cmd
+
+
+def _copy_jpeg_app_segments(src_path: Path, dst_path: Path) -> bool:
+    """Losslessly copy EXIF/XMP APP1 segments from JPEG input to JPEG output."""
+    src_bytes = src_path.read_bytes()
+    dst_bytes = dst_path.read_bytes()
+    if not (src_bytes.startswith(b"\xff\xd8") and dst_bytes.startswith(b"\xff\xd8")):
+        return False
+
+    def _extract_app1(data: bytes) -> list[bytes]:
+        pos = 2
+        segments: list[bytes] = []
+        while pos + 4 <= len(data):
+            if data[pos] != 0xFF:
+                break
+            marker = data[pos + 1]
+            if marker == 0xDA or marker == 0xD9:
+                break
+            if marker == 0x00 or (0xD0 <= marker <= 0xD7):
+                pos += 2
+                continue
+            seg_len = struct.unpack(">H", data[pos + 2 : pos + 4])[0]
+            end = pos + 2 + seg_len
+            if end > len(data):
+                break
+            if marker == 0xE1:
+                payload = data[pos + 4 : end]
+                if payload.startswith((b"Exif\x00\x00", b"http://ns.adobe.com/xap/1.0/\x00")):
+                    segments.append(data[pos:end])
+            pos = end
+        return segments
+
+    src_app1 = _extract_app1(src_bytes)
+    if not src_app1:
+        return False
+    dst_app1 = _extract_app1(dst_bytes)
+    existing_prefixes = {seg[4:16] for seg in dst_app1}
+    to_insert = [seg for seg in src_app1 if seg[4:16] not in existing_prefixes]
+    if not to_insert:
+        return False
+
+    patched = dst_bytes[:2] + b"".join(to_insert) + dst_bytes[2:]
+    dst_path.write_bytes(patched)
+    return True
+
+
+def _preserve_metadata(input_path: Path, output_path: Path, media_type: str) -> bool:
+    """Keep source EXIF and XMP metadata on outputs where the format allows."""
+    exiftool_bin = shutil.which("exiftool")
+    if exiftool_bin:
+        proc = subprocess.run(
+            [
+                exiftool_bin,
+                "-overwrite_original",
+                "-TagsFromFile",
+                str(input_path),
+                "-exif:all",
+                "-xmp:all",
+                "--Orientation",
+                str(output_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=30,
+            shell=False,
+            check=False,
+        )
+        if proc.returncode == 0:
+            return True
+
+    if media_type == "image" and output_path.suffix.lower() in {".jpg", ".jpeg"}:
+        return _copy_jpeg_app_segments(input_path, output_path)
+    return False
+
+
+def _read_stream_chunks(pipe: Any, on_chunk: Callable[[str], None]) -> None:
+    buf = bytearray()
+    while True:
+        ch = pipe.read(1)
+        if not ch:
+            break
+        if ch in (b"\n", b"\r"):
+            if buf:
+                line = buf.decode("utf-8", errors="replace").strip()
+                buf.clear()
+                if line:
+                    on_chunk(line)
+        else:
+            buf.extend(ch)
+    if buf:
+        line = buf.decode("utf-8", errors="replace").strip()
+        if line:
+            on_chunk(line)
+
+
+def run_engine(
+    media_type: str,
+    input_path: Path,
+    output_path: Path,
+    options: dict[str, Any] | None = None,
+    paths: AppPaths | None = None,
+    on_log: LogCallback | None = None,
+) -> EngineResult:
+    resolved = paths or AppPaths.resolve()
+    engine_name = "image" if media_type == "image" else "video"
+    binary = get_installed_executable(engine_name, resolved)
+    if binary is None:
+        if on_log:
+            on_log("info", f"{engine_name} engine missing locally; installing...", 5)
+        binary = install_engine(
+            engine_name,
+            resolved,
+            progress_cb=(lambda msg: on_log("info", msg, 10)) if on_log else None,
+        )
+
+    cmd = (
+        build_image_command(binary, input_path, output_path, options)
+        if media_type == "image"
+        else build_video_command(binary, input_path, output_path, options)
+    )
+    timeout_s = SUBPROCESS_TIMEOUT_IMAGE if media_type == "image" else SUBPROCESS_TIMEOUT_VIDEO
+
+    if on_log:
+        on_log("info", f"Starting {engine_name} engine ({binary.name}).", 15)
+
+    lines: list[str] = []
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        shell=False,
+        cwd=str(output_path.parent),
+    )
+
+    def _handle_line(line: str) -> None:
+        lines.append(line)
+        if not on_log:
+            return
+        match = _PROGRESS_RE.search(line)
+        if match:
+            pct = max(15, min(95, int(match.group(1))))
+            on_log("info", line, pct)
+        elif "[SKIP]" in line:
+            on_log("warning", line, None)
+        elif "error" in line.lower() or "fail" in line.lower():
+            on_log("error", line, None)
+        else:
+            on_log("info", line, None)
+
+    try:
+        if proc.stdout is not None:
+            _read_stream_chunks(proc.stdout, _handle_line)
+        exit_code = proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        return EngineResult(
+            status="failed",
+            exit_code=-1,
+            message=f"Engine timed out after {timeout_s} seconds.",
+        )
+
+    if exit_code == 0 and output_path.is_file() and output_path.stat().st_size > 0:
+        preserved = _preserve_metadata(input_path, output_path, media_type)
+        if on_log and preserved:
+            on_log("info", "Preserved source EXIF/XMP metadata on output.", 98)
+        return EngineResult(
+            status="completed",
+            exit_code=0,
+            message="Visible watermark removed successfully.",
+            metadata_preserved=preserved,
+        )
+
+    if exit_code == 1:
+        skip_line = next((ln for ln in lines if "[SKIP]" in ln), "No visible watermark detected.")
+        return EngineResult(status="skipped", exit_code=1, message=skip_line)
+
+    tail = lines[-1] if lines else f"Engine exited with code {exit_code}."
+    return EngineResult(status="failed", exit_code=exit_code, message=tail)

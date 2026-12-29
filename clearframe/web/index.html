@@ -1,0 +1,459 @@
+<!doctype html>
+<html lang="en" data-theme="light">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>ClearFrame — Local Media Workspace</title>
+    <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M9 12V9h3m8 0h3v3m0 8v3h-3m-8 0H9v-3' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Crect x='12.5' y='12.5' width='7' height='7' rx='1.5' stroke='%23ffffff' stroke-width='2' fill='none'/%3E%3C/svg%3E" />
+    <link rel="stylesheet" href="/static/app.css" />
+  </head>
+  <body>
+    <div class="app-shell">
+      <aside class="sidebar" aria-label="Primary navigation">
+        <div class="sidebar-brand">
+          <div class="brand-tile" aria-hidden="true">
+            <svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="1.9" stroke-linecap="round" stroke-linejoin="round">
+              <path d="M7 3H5a2 2 0 0 0-2 2v2m14-4h2a2 2 0 0 1 2 2v2m0 10v2a2 2 0 0 1-2 2h-2M3 17v2a2 2 0 0 0 2 2h2" />
+              <rect x="7.5" y="7.5" width="9" height="9" rx="2" />
+            </svg>
+          </div>
+          <div class="brand-copy">
+            <span class="brand-title">ClearFrame</span>
+            <span class="brand-subtitle">Local Studio</span>
+          </div>
+        </div>
+
+        <nav class="sidebar-nav" id="sidebar-nav">
+          <button class="nav-link active" data-page="overview" type="button" title="Overview">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="7" height="9" rx="1"/><rect x="14" y="3" width="7" height="5" rx="1"/><rect x="14" y="12" width="7" height="9" rx="1"/><rect x="3" y="16" width="7" height="5" rx="1"/></svg>
+            <span class="nav-label">Overview</span>
+          </button>
+          <button class="nav-link" data-page="workspace" type="button" title="Workspace">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><rect x="3" y="3" width="18" height="18" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.1-3.1a2 2 0 0 0-2.8 0L6 21"/></svg>
+            <span class="nav-label">Workspace</span>
+          </button>
+          <button class="nav-link" data-page="history" type="button" title="Queue and History">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M3 12a9 9 0 1 0 3-6.7L3 8"/><path d="M3 3v5h5"/><path d="M12 7v5l3 2"/></svg>
+            <span class="nav-label">Queue &amp; History</span>
+          </button>
+          <button class="nav-link" data-page="settings" type="button" title="Settings">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="3"/><path d="M19.4 15a1.65 1.65 0 0 0 .33 1.82l.06.06a2 2 0 1 1-2.83 2.83l-.06-.06a1.65 1.65 0 0 0-1.82-.33 1.65 1.65 0 0 0-1 1.51V21a2 2 0 1 1-4 0v-.09A1.65 1.65 0 0 0 9 19.4a1.65 1.65 0 0 0-1.82.33l-.06.06a2 2 0 1 1-2.83-2.83l.06-.06a1.65 1.65 0 0 0 .33-1.82 1.65 1.65 0 0 0-1.51-1H3a2 2 0 1 1 0-4h.09A1.65 1.65 0 0 0 4.6 9a1.65 1.65 0 0 0-.33-1.82l-.06-.06a2 2 0 1 1 2.83-2.83l.06.06a1.65 1.65 0 0 0 1.82.33H9a1.65 1.65 0 0 0 1-1.51V3a2 2 0 1 1 4 0v.09a1.65 1.65 0 0 0 1 1.51 1.65 1.65 0 0 0 1.82-.33l.06-.06a2 2 0 1 1 2.83 2.83l-.06.06a1.65 1.65 0 0 0-.33 1.82V9c.26.6.85 1 1.51 1H21a2 2 0 1 1 0 4h-.09a1.65 1.65 0 0 0-1.51 1Z"/></svg>
+            <span class="nav-label">Settings</span>
+          </button>
+          <button class="nav-link" data-page="help" type="button" title="Help">
+            <svg viewBox="0 0 24 24" width="17" height="17" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="12" cy="12" r="10"/><path d="M9.09 9a3 3 0 0 1 5.83 1c0 2-3 3-3 3"/><path d="M12 17h.01"/></svg>
+            <span class="nav-label">Help</span>
+          </button>
+        </nav>
+
+        <div class="sidebar-footer">
+          <div class="engine-card">
+            <div class="engine-row">
+              <span class="status-dot" id="sidebar-engine-dot"></span>
+              <span class="engine-text" id="sidebar-engine-text">Checking engines...</span>
+            </div>
+            <div class="engine-meta" id="sidebar-engine-sub">Offline localhost mode</div>
+          </div>
+          <button class="theme-toggle" id="theme-toggle" type="button" aria-label="Toggle theme">
+            <svg id="theme-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/></svg>
+            <span class="nav-label" id="theme-label">Dark mode</span>
+          </button>
+        </div>
+      </aside>
+
+      <div class="main-column">
+        <header class="topbar">
+          <div class="breadcrumb">
+            <span class="breadcrumb-root">ClearFrame</span>
+            <span class="breadcrumb-sep">/</span>
+            <span class="breadcrumb-current" id="topbar-title">Overview</span>
+          </div>
+          <div class="topbar-actions">
+            <div class="status-pill" id="topbar-status-pill">
+              <span class="status-dot ok"></span>
+              <span id="topbar-status-label">Offline Ready</span>
+            </div>
+            <button class="btn btn-primary" id="new-job-btn" type="button">New Job</button>
+          </div>
+        </header>
+
+        <main class="content-wrap">
+          <div id="global-banner" class="banner hidden" role="status"></div>
+
+          <!-- PAGE: OVERVIEW -->
+          <section id="page-overview" class="page active">
+            <div class="page-head">
+              <div>
+                <h1 class="page-title">Overview</h1>
+                <p class="page-desc">
+                  Clean visible corner watermarks locally while keeping EXIF and XMP metadata intact. Invisible watermarks remain.
+                </p>
+              </div>
+            </div>
+
+            <div class="stat-grid">
+              <div class="stat-card">
+                <div class="stat-label">Processed</div>
+                <div class="stat-value" id="stat-processed">0</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">Succeeded</div>
+                <div class="stat-value text-success" id="stat-succeeded">0</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">Skipped</div>
+                <div class="stat-value text-warning" id="stat-skipped">0</div>
+              </div>
+              <div class="stat-card">
+                <div class="stat-label">Failed</div>
+                <div class="stat-value text-danger" id="stat-failed">0</div>
+              </div>
+            </div>
+
+            <div class="card hero-card">
+              <div class="dropzone" id="overview-dropzone" tabindex="0" role="button" aria-label="Upload media file">
+                <input type="file" id="overview-file-input" accept=".jpg,.jpeg,.png,.webp,.bmp,.mp4,.mov,.mkv" hidden />
+                <div class="dropzone-icon">
+                  <svg viewBox="0 0 24 24" width="24" height="24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/><polyline points="17 8 12 3 7 8"/><line x1="12" y1="3" x2="12" y2="15"/></svg>
+                </div>
+                <div class="dropzone-title">Drop an image or video here, or click to select</div>
+                <div class="dropzone-sub">
+                  Images: JPG, PNG, WebP, BMP (max 100 MB) · Videos: MP4, MOV, MKV (max 2 GB)
+                </div>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="card-head">
+                <div>
+                  <h2 class="card-title">Recent Jobs</h2>
+                  <p class="card-sub">Live status from local SQLite job history</p>
+                </div>
+                <button class="btn btn-ghost" id="view-all-jobs-btn" type="button">View all</button>
+              </div>
+              <div id="recent-jobs-container"></div>
+            </div>
+          </section>
+
+          <!-- PAGE: WORKSPACE -->
+          <section id="page-workspace" class="page">
+            <div class="page-head">
+              <div>
+                <h1 class="page-title">Workspace</h1>
+                <p class="page-desc">
+                  Upload media you created or have permission to edit, inspect before/after output, and follow live progress.
+                </p>
+              </div>
+            </div>
+
+            <div class="workspace-grid">
+              <!-- Column 1: Setup -->
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <h2 class="card-title">1. Input &amp; Options</h2>
+                    <p class="card-sub">Originals are never overwritten</p>
+                  </div>
+                </div>
+                <div class="dropzone compact" id="ws-dropzone" tabindex="0" role="button" aria-label="Select media in workspace">
+                  <input type="file" id="ws-file-input" accept=".jpg,.jpeg,.png,.webp,.bmp,.mp4,.mov,.mkv" hidden />
+                  <div class="dropzone-title" id="ws-selected-name">Choose image or video</div>
+                  <div class="dropzone-sub" id="ws-selected-meta">JPG, PNG, WebP, BMP, MP4, MOV, MKV</div>
+                </div>
+
+                <details class="advanced-panel" id="ws-advanced">
+                  <summary>Advanced Engine Options</summary>
+                  <div id="ws-image-opts" class="opts-group">
+                    <label class="field">
+                      <span>Denoise Method</span>
+                      <select id="opt-img-denoise">
+                        <option value="off">Off (default)</option>
+                        <option value="ai">AI Denoise</option>
+                        <option value="ns">Navier-Stokes (ns)</option>
+                        <option value="telea">Telea</option>
+                        <option value="soft">Soft Blend</option>
+                      </select>
+                    </label>
+                    <div class="field-row">
+                      <label class="field">
+                        <span>Sigma (1–150)</span>
+                        <input type="number" id="opt-img-sigma" min="1" max="150" value="50" />
+                      </label>
+                      <label class="field">
+                        <span>Strength (0–300)</span>
+                        <input type="number" id="opt-img-strength" min="0" max="300" value="120" />
+                      </label>
+                    </div>
+                    <label class="field">
+                      <span>Detection Threshold (0.0–1.0)</span>
+                      <input type="number" id="opt-img-threshold" min="0" max="1" step="0.05" value="0.25" />
+                    </label>
+                    <label class="check-row"><input type="checkbox" id="opt-img-force" /> Force processing without detection (--force)</label>
+                    <label class="check-row"><input type="checkbox" id="opt-img-legacy" /> Pin legacy profile (--legacy)</label>
+                  </div>
+
+                  <div id="ws-video-opts" class="opts-group hidden">
+                    <label class="field">
+                      <span>Profile Variant</span>
+                      <select id="opt-vid-variant">
+                        <option value="auto">Auto (default)</option>
+                        <option value="720p-1">720p Standard (720p-1)</option>
+                        <option value="720p-2">720p Compact (720p-2)</option>
+                      </select>
+                    </label>
+                    <div class="field-row">
+                      <label class="field">
+                        <span>Sigma (1–150)</span>
+                        <input type="number" id="opt-vid-sigma" min="1" max="150" value="50" />
+                      </label>
+                      <label class="field">
+                        <span>Alpha Override (0.05–3.0)</span>
+                        <input type="number" id="opt-vid-alpha" min="0.05" max="3" step="0.05" placeholder="auto" />
+                      </label>
+                    </div>
+                    <label class="field">
+                      <span>Custom Region (x,y,w,h or br:mx,my,w,h)</span>
+                      <input type="text" id="opt-vid-region" placeholder="Optional e.g. 1221,656,22,22" />
+                    </label>
+                    <label class="check-row"><input type="checkbox" id="opt-vid-legacy" /> Pin legacy profile (--legacy)</label>
+                    <label class="check-row"><input type="checkbox" id="opt-vid-ml" /> Enable ML intensity assist (--ml)</label>
+                    <label class="check-row"><input type="checkbox" id="opt-vid-cpu" /> Force CPU inference (--cpu)</label>
+                  </div>
+                </details>
+
+                <div class="stack-actions">
+                  <button class="btn btn-primary" id="ws-submit-btn" type="button" disabled>Start Processing</button>
+                  <button class="btn btn-ghost hidden" id="ws-open-log-btn" type="button">Live Log</button>
+                </div>
+
+                <div class="notice-box">
+                  Source EXIF and XMP metadata are kept on outputs where the format allows. Invisible watermarks (such as SynthID) remain intact.
+                </div>
+              </div>
+
+              <!-- Column 2: Before/After Preview -->
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <h2 class="card-title">2. Before / After Preview</h2>
+                    <p class="card-sub" id="ws-preview-sub">Upload a file or select one from History</p>
+                  </div>
+                  <span id="ws-status-pill" class="pill hidden"></span>
+                </div>
+                <div id="ws-preview-body" class="preview-empty">
+                  <p>No active job selected.</p>
+                </div>
+              </div>
+
+              <!-- Column 3: Output & Download -->
+              <div class="card">
+                <div class="card-head">
+                  <div>
+                    <h2 class="card-title">3. Output Details</h2>
+                    <p class="card-sub">Status, verification &amp; export</p>
+                  </div>
+                </div>
+                <div id="ws-details-body" class="details-empty">
+                  <p>Output details and download controls will appear once a job is queued.</p>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- PAGE: QUEUE & HISTORY -->
+          <section id="page-history" class="page">
+            <div class="page-head">
+              <div>
+                <h1 class="page-title">Queue &amp; History</h1>
+                <p class="page-desc">Search, filter, sort, preview, retry, and remove local job records.</p>
+              </div>
+            </div>
+
+            <div class="card">
+              <div class="toolbar">
+                <input type="search" id="hist-search" class="input" placeholder="Search filename or SHA-256..." />
+                <select id="hist-status" class="select">
+                  <option value="">All statuses</option>
+                  <option value="completed">Succeeded</option>
+                  <option value="skipped">Skipped</option>
+                  <option value="failed">Failed</option>
+                  <option value="running">Running</option>
+                  <option value="queued">Queued</option>
+                </select>
+                <select id="hist-type" class="select">
+                  <option value="">All media</option>
+                  <option value="image">Images</option>
+                  <option value="video">Videos</option>
+                </select>
+                <select id="hist-sort" class="select">
+                  <option value="created_at:desc">Newest first</option>
+                  <option value="created_at:asc">Oldest first</option>
+                  <option value="filename:asc">Filename (A–Z)</option>
+                  <option value="size_bytes:desc">Largest first</option>
+                </select>
+              </div>
+
+              <div id="history-table-wrap"></div>
+
+              <div class="pagination">
+                <span id="hist-page-info" class="muted"></span>
+                <div class="pagination-btns">
+                  <button class="btn btn-ghost" id="hist-prev" type="button">Previous</button>
+                  <button class="btn btn-ghost" id="hist-next" type="button">Next</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- PAGE: SETTINGS -->
+          <section id="page-settings" class="page">
+            <div class="page-head">
+              <div>
+                <h1 class="page-title">Settings</h1>
+                <p class="page-desc">Default engine options, OS storage paths, and pinned binary management.</p>
+              </div>
+            </div>
+
+            <div class="settings-grid">
+              <div class="card">
+                <h2 class="card-title">Default Image Options</h2>
+                <div class="opts-group" style="margin-top: 14px;">
+                  <label class="field">
+                    <span>Default Denoise</span>
+                    <select id="set-img-denoise">
+                      <option value="off">Off</option>
+                      <option value="ai">AI Denoise</option>
+                      <option value="ns">Navier-Stokes (ns)</option>
+                      <option value="telea">Telea</option>
+                      <option value="soft">Soft</option>
+                    </select>
+                  </label>
+                  <div class="field-row">
+                    <label class="field">
+                      <span>Sigma (1–150)</span>
+                      <input type="number" id="set-img-sigma" min="1" max="150" />
+                    </label>
+                    <label class="field">
+                      <span>Strength (0–300)</span>
+                      <input type="number" id="set-img-strength" min="0" max="300" />
+                    </label>
+                  </div>
+                  <label class="field">
+                    <span>Threshold (0.0–1.0)</span>
+                    <input type="number" id="set-img-threshold" min="0" max="1" step="0.05" />
+                  </label>
+                </div>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">Default Video Options</h2>
+                <div class="opts-group" style="margin-top: 14px;">
+                  <label class="field">
+                    <span>Default Variant</span>
+                    <select id="set-vid-variant">
+                      <option value="auto">Auto</option>
+                      <option value="720p-1">720p-1</option>
+                      <option value="720p-2">720p-2</option>
+                    </select>
+                  </label>
+                  <label class="field">
+                    <span>Sigma (1–150)</span>
+                    <input type="number" id="set-vid-sigma" min="1" max="150" />
+                  </label>
+                  <label class="check-row"><input type="checkbox" id="set-vid-cpu" /> Force CPU inference by default</label>
+                  <label class="check-row"><input type="checkbox" id="set-vid-ml" /> Enable ML intensity assist by default</label>
+                </div>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">Storage &amp; Engines</h2>
+                <dl class="kv-list" id="settings-storage-info"></dl>
+                <div id="settings-engines-list" style="margin-top: 12px;"></div>
+                <div class="stack-actions" style="margin-top: 16px;">
+                  <button class="btn btn-primary" id="save-settings-btn" type="button">Save Defaults</button>
+                  <button class="btn btn-ghost" id="reinstall-engines-btn" type="button">Verify / Reinstall Engines</button>
+                </div>
+              </div>
+            </div>
+          </section>
+
+          <!-- PAGE: HELP -->
+          <section id="page-help" class="page">
+            <div class="page-head">
+              <div>
+                <h1 class="page-title">Help &amp; Limits</h1>
+                <p class="page-desc">Supported formats, exit codes, metadata preservation, and troubleshooting.</p>
+              </div>
+            </div>
+
+            <div class="settings-grid">
+              <div class="card">
+                <h2 class="card-title">Supported Formats &amp; Limits</h2>
+                <ul class="help-list">
+                  <li><strong>Images:</strong> JPG, JPEG, PNG, WebP, BMP up to 100 MB (queued up to 2 concurrent image jobs).</li>
+                  <li><strong>Videos:</strong> MP4, MOV, MKV up to 2 GB (processed 1 video at a time with original audio preserved).</li>
+                  <li><strong>Originals untouched:</strong> Files are stored in your OS application data directory and cleaned copies are saved separately.</li>
+                </ul>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">Outcome Statuses</h2>
+                <ul class="help-list">
+                  <li><strong>Succeeded (Exit 0):</strong> Visible watermark detected and cleaned; output is ready to download.</li>
+                  <li><strong>Skipped (Exit 1):</strong> No matching visible corner watermark detected above the threshold; no output written. Use <code>--force</code> or a custom region only when necessary.</li>
+                  <li><strong>Failed (Exit 2):</strong> Unsupported encoding, invalid options, or engine error. Check the Live Log modal.</li>
+                </ul>
+              </div>
+
+              <div class="card">
+                <h2 class="card-title">Limitations &amp; Metadata</h2>
+                <ul class="help-list">
+                  <li>ClearFrame removes <strong>visible corner watermarks only</strong> from media you created or have permission to edit.</li>
+                  <li>Results can vary on heavily resized, cropped, or recompressed media.</li>
+                  <li><strong>EXIF and XMP</strong> metadata are preserved on outputs where supported; <strong>invisible watermarks (such as SynthID) remain</strong>.</li>
+                  <li>If engines fail health checks in the terminal, run <code>clearframe doctor</code> or <code>clearframe setup --force</code>.</li>
+                </ul>
+              </div>
+            </div>
+          </section>
+        </main>
+      </div>
+    </div>
+
+    <!-- MODAL: LIVE LOG -->
+    <div class="modal-backdrop hidden" id="log-modal" role="dialog" aria-modal="true" aria-labelledby="log-modal-title">
+      <div class="modal-card modal-lg">
+        <div class="modal-head">
+          <div>
+            <h3 id="log-modal-title">Live Job Log</h3>
+            <div class="muted" id="log-modal-sub">Streaming events...</div>
+          </div>
+          <div class="modal-head-actions">
+            <button class="btn btn-ghost" id="copy-log-btn" type="button">Copy</button>
+            <button class="btn btn-ghost" id="close-log-btn" type="button">Close</button>
+          </div>
+        </div>
+        <div class="progress-track">
+          <div class="progress-fill" id="log-progress-bar" style="width: 0%;"></div>
+        </div>
+        <div class="log-terminal" id="log-terminal"></div>
+      </div>
+    </div>
+
+    <!-- MODAL: DELETE CONFIRMATION -->
+    <div class="modal-backdrop hidden" id="delete-modal" role="dialog" aria-modal="true" aria-labelledby="delete-modal-title">
+      <div class="modal-card">
+        <div class="modal-head">
+          <h3 id="delete-modal-title">Delete Job Record?</h3>
+        </div>
+        <p id="delete-modal-text" class="muted"></p>
+        <div class="modal-footer">
+          <button class="btn btn-ghost" id="cancel-delete-btn" type="button">Cancel</button>
+          <button class="btn btn-danger" id="confirm-delete-btn" type="button">Delete</button>
+        </div>
+      </div>
+    </div>
+
+    <script src="/static/app.js"></script>
+  </body>
+</html>

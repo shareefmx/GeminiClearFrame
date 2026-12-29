@@ -1,0 +1,60 @@
+[build-system]
+requires = ["hatchling>=1.25.0"]
+build-backend = "hatchling.build"
+
+[project]
+name = "clearframe"
+version = "0.1.0"
+description = "ClearFrame — Local offline dashboard and CLI for removing visible Gemini and Veo watermarks"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+authors = [
+  { name = "Muhammed Shareef M" },
+]
+urls = { Homepage = "https://shareefmottath.tech", Repository = "https://github.com/shareefmx/ClearFrame" }
+dependencies = [
+  "fastapi>=0.115.0,<1.0.0",
+  "uvicorn>=0.32.0,<1.0.0",
+  "python-multipart>=0.0.12,<1.0.0",
+  "pydantic>=2.9.0,<3.0.0",
+  "httpx>=0.27.0,<1.0.0",
+]
+
+[project.optional-dependencies]
+dev = [
+  "pytest>=8.3.0,<10.0.0",
+  "ruff>=0.8.0,<1.0.0",
+]
+
+[project.scripts]
+clearframe = "clearframe.cli:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["clearframe"]
+
+[tool.hatch.build.targets.wheel.include]
+"clearframe/web/*" = "clearframe/web"
+
+[tool.hatch.build.targets.wheel.force-include]
+"engines.json" = "clearframe/engines.json"
+
+[tool.ruff]
+target-version = "py311"
+line-length = 100
+src = ["clearframe", "tests"]
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B", "SIM", "S"]
+ignore = ["S101"]
+
+[tool.ruff.lint.isort]
+known-first-party = ["clearframe"]
+
+[tool.ruff.lint.per-file-ignores]
+"tests/**/*.py" = ["S101", "S108", "S603", "S607"]
+"clearframe/engines.py" = ["S603", "S607"]
+
+[tool.pytest.ini_options]
+pythonpath = ["."]
+testpaths = ["tests"]
