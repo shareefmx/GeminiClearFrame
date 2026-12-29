@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  CleanResponseSchema,
   DeleteJobResponseSchema,
   ErrorResponseSchema,
   HealthResponseSchema,
@@ -7,6 +8,8 @@ import {
   InspectResponseSchema,
   JobDetailSchema,
   type ApiErrorBody,
+  type CleanCategory,
+  type CleanResponse,
   type HealthResponse,
   type HistoryResponse,
   type JobDetail,
@@ -107,5 +110,16 @@ export function fetchHistory(params: HistoryQueryParams = {}): Promise<HistoryRe
 export function deleteJob(jobId: string): Promise<{ deleted: boolean; id: string }> {
   return apiFetch(`/api/jobs/${encodeURIComponent(jobId)}`, DeleteJobResponseSchema, {
     method: 'DELETE',
+  });
+}
+
+export function cleanJobMetadata(
+  jobId: string,
+  remove: CleanCategory[],
+): Promise<CleanResponse> {
+  return apiFetch(`/api/jobs/${encodeURIComponent(jobId)}/clean`, CleanResponseSchema, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ remove }),
   });
 }
