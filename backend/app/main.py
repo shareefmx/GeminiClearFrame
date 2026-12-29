@@ -7,10 +7,12 @@ from fastapi.middleware.cors import CORSMiddleware
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 
+from app.api.batches import router as batches_router
 from app.api.health import router as health_router
 from app.api.history import router as history_router
 from app.api.inspect import router as inspect_router
 from app.api.jobs import router as jobs_router
+from app.api.logs import router as logs_router
 from app.core.config import get_settings
 from app.core.errors import AppError, register_exception_handlers
 from app.core.logging import configure_logging
@@ -46,6 +48,8 @@ def create_app() -> FastAPI:
     app.include_router(history_router, prefix="/api")
     app.include_router(inspect_router, prefix="/api")
     app.include_router(jobs_router, prefix="/api")
+    app.include_router(batches_router, prefix="/api")
+    app.include_router(logs_router, prefix="/api")
 
     if settings.static_dir and settings.static_dir.exists():
         static_root = settings.static_dir.resolve()

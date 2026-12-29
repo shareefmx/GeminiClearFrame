@@ -13,7 +13,14 @@ from sqlalchemy.orm import Session
 from app.core.config import Settings
 from app.core.errors import AppError
 from app.models.db import Job, OutputFile
-from app.models.schemas import CleanCategory, CleanResponse, EvidenceItem, TagDiffItem
+from app.models.schemas import (
+    CleanCategory,
+    CleanResponse,
+    EvidenceItem,
+    PrivacyFieldPreviewSchema,
+    PrivacyPreviewResponseSchema,
+    TagDiffItem,
+)
 from app.services.c2pa_reader import read_c2pa
 from app.services.events import append_job_event
 from app.services.exif_reader import read_image_metadata
@@ -71,9 +78,14 @@ ALLOWLIST_EXIFTOOL_FLAGS: dict[CleanCategory, tuple[str, ...]] = {
         "-UserData:Author=",
         "-QuickTime:Author=",
     ),
+    "comments": (
+        "-EXIF:UserComment=",
+        "-EXIF:ImageDescription=",
+        "-XMP:Description=",
+        "-IPTC:Caption-Abstract=",
+    ),
 }
 
-# Exact tag suffixes (case-insensitive) checked during post-cleanup verification
 _CATEGORY_TAG_NAMES: dict[CleanCategory, set[str]] = {
     "gps": {
         "gpslatitude",
@@ -112,6 +124,19 @@ _CATEGORY_TAG_NAMES: dict[CleanCategory, set[str]] = {
         "phone",
         "author",
     },
+    "comments": {
+        "usercomment",
+        "imagedescription",
+        "description",
+        "caption-abstract",
+    },
+}
+
+_CATEGORY_DESCRIPTIONS: dict[CleanCategory, str] = {
+    "gps": "Geographic latitude, longitude, altitude, or location coordinates",
+    "serial": "Hardware camera body or lens serial identifier",
+    "owner": "Creator, artist, owner name, copyright, or contact details",
+    "comments": "Non-AI personal image description or user comment field",
 }
 
 _IGNORED_DIFF_KEYS = {
@@ -126,6 +151,24 @@ _IGNORED_DIFF_KEYS = {
     "File:FileName",
     "File:Directory",
 }
+
+_AI_PROTECTED_KEYWORDS = (
+    "stable diffusion",
+    "comfyui",
+    "automatic1111",
+    "midjourney",
+    "dall-e",
+    "firefly",
+    "imagen",
+    "gemini",
+    "veo",
+    "sora",
+    "runway",
+    "trainedalgorithmicmedia",
+    "compositewithtrainedalgorithmicmedia",
+    "steps:",
+    "sampler:",
+)
 
 
 @dataclass(frozen=True)
@@ -143,7 +186,9 @@ def _extract_snapshot(path: Path, mime: str, settings: Settings) -> ProvenanceSn
         video_res = read_video_metadata(path, settings)
         all_evidence.extend(video_res.evidence)
 
-    ev_set = {(item.source, item.field, item.value, item.strength) for item in all_evidence}
+    ev_set = {
+        (str(item.source), item.field, item.value, str(item.strength)) for item in all_evidence
+    }
     clean_tags: dict[str, str] = {}
     for k, v in meta_res.tags.items():
         if k in _IGNORED_DIFF_KEYS or k.endswith(":Directory") or k.endswith(":FileName"):
@@ -156,9 +201,92 @@ def _extract_snapshot(path: Path, mime: str, settings: Settings) -> ProvenanceSn
     )
 
 
-def _tag_matches_categories(tag_key: str, categories: list[CleanCategory]) -> bool:
+def _tag_category(tag_key: str) -> CleanCategory | None:
     short_name = tag_key.split(":")[-1].lower()
-    return any(short_name in _CATEGORY_TAG_NAMES[cat] for cat in categories)
+    for cat, names in _CATEGORY_TAG_NAMES.items():
+        if short_name in names:
+            return cat
+    return None
+
+
+def _tag_matches_categories(tag_key: str, categories: list[CleanCategory]) -> bool:
+    cat = _tag_category(tag_key)
+    return cat is not None and cat in categories
+
+
+def _is_ai_comment(val: str) -> bool:
+    lowered = val.lower()
+    return any(kw in lowered for kw in _AI_PROTECTED_KEYWORDS)
+
+
+def preview_cleanup_fields(
+    job_id: str,
+    settings: Settings,
+    db: Session,
+) -> PrivacyPreviewResponseSchema:
+    job = db.get(Job, job_id)
+    if job is None or not job.storage_key:
+        raise AppError(
+            code="JOB_NOT_FOUND",
+            message=f"Job '{job_id}' or its media file was not found.",
+            hint="Upload and inspect a file before previewing privacy cleanup.",
+            status_code=404,
+        )
+
+    original_path = resolve_upload_path(settings, job.storage_key)
+    if not original_path.exists():
+        raise AppError(
+            code="MEDIA_NOT_FOUND",
+            message="Stored media file could not be located on disk.",
+            hint="Re-upload the file and inspect it again.",
+            status_code=404,
+        )
+
+    snap = _extract_snapshot(original_path, job.mime, settings)
+    removable: list[PrivacyFieldPreviewSchema] = []
+    protected: list[str] = []
+
+    if snap.c2pa_present:
+        protected.append("C2PA Manifest Store (cryptographically bound)")
+
+    for ev in sorted(snap.evidence_set):
+        protected.append(f"{ev[0]}:{ev[1]}")
+
+    for key, val in sorted(snap.tags.items()):
+        cat = _tag_category(key)
+        if cat is None:
+            continue
+        if cat == "comments" and _is_ai_comment(val):
+            protected.append(key)
+            continue
+        removable.append(
+            PrivacyFieldPreviewSchema(
+                category=cat,
+                tag=key,
+                value=val[:200],
+                description=_CATEGORY_DESCRIPTIONS[cat],
+            )
+        )
+
+    if snap.c2pa_present:
+        return PrivacyPreviewResponseSchema(
+            job_id=job_id,
+            eligible=False,
+            c2pa_present=True,
+            reason=(
+                "C2PA manifest present: modifying metadata would break its cryptographic signature."
+            ),
+            removable_fields=removable,
+            protected_fields=protected,
+        )
+
+    return PrivacyPreviewResponseSchema(
+        job_id=job_id,
+        eligible=True,
+        c2pa_present=False,
+        removable_fields=removable,
+        protected_fields=protected,
+    )
 
 
 def _build_diff(
@@ -240,8 +368,20 @@ def clean_job_metadata(
             status_code=500,
         )
 
-    # Deduplicate categories preserving deterministic order
     unique_cats = list(dict.fromkeys(categories))
+    before_snap = _extract_snapshot(original_path, job.mime, settings)
+
+    # Protect AI-related comments from removal if "comments" category is requested
+    if "comments" in unique_cats:
+        for key, val in before_snap.tags.items():
+            if _tag_category(key) == "comments" and _is_ai_comment(val):
+                raise AppError(
+                    code="PROVENANCE_PROTECTED",
+                    message=f"Comment field '{key}' contains AI-related provenance metadata.",
+                    hint="Deselect comments to clean only GPS, serial, or owner tags.",
+                    status_code=409,
+                )
+
     append_job_event(
         db,
         job_id,
@@ -258,10 +398,8 @@ def clean_job_metadata(
     tmp_out = Path(tmp_name)
 
     try:
-        # 2. Copy original to isolated temporary output (never modify original)
         shutil.copy2(original_path, tmp_out)
 
-        # 3. Strip only allowlisted tags via argument array (never shell=True)
         flags: list[str] = []
         for cat in unique_cats:
             flags.extend(ALLOWLIST_EXIFTOOL_FLAGS[cat])
@@ -293,8 +431,6 @@ def clean_job_metadata(
                 status_code=422,
             )
 
-        # 4. Re-read BOTH original and cleaned copy to verify provenance preservation
-        before_snap = _extract_snapshot(original_path, job.mime, settings)
         after_snap = _extract_snapshot(tmp_out, job.mime, settings)
 
         if before_snap.c2pa_present != after_snap.c2pa_present:
@@ -316,7 +452,6 @@ def clean_job_metadata(
                 status_code=500,
             )
 
-        # Confirm no requested removable personal tags remain in the cleaned copy
         remaining = [key for key in after_snap.tags if _tag_matches_categories(key, unique_cats)]
         if remaining:
             raise AppError(
@@ -328,7 +463,6 @@ def clean_job_metadata(
                 status_code=500,
             )
 
-        # 5. Verification succeeded -> commit randomized output path & record OutputFile
         output_name = f"{uuid.uuid4().hex}_clean{ext}"
         final_out = resolve_output_path(settings, output_name)
         tmp_out.replace(final_out)
@@ -336,7 +470,6 @@ def clean_job_metadata(
         output_sha256 = compute_sha256(final_out)
         diff, removed_tags = _build_diff(before_snap.tags, after_snap.tags, unique_cats)
 
-        # Remove previous output files for this job if re-cleaned
         for prev_out in list(job.outputs):
             with contextlib.suppress(AppError):
                 resolve_output_path(settings, prev_out.path).unlink(missing_ok=True)

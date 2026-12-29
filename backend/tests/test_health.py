@@ -25,12 +25,15 @@ def test_health_endpoint_returns_real_tool_status(tmp_path: Path) -> None:
     assert resp.status_code == 200
     payload = resp.json()
 
-    assert payload["app"] == "ProvLog"
-    assert payload["subtitle"] == "Media Inspector"
+    assert payload["app"] == "MediaLens"
+    assert "Understand Your Media" in payload["subtitle"]
     assert payload["status"] in {"ok", "degraded"}
     assert payload["c2pa"]["available"] is True
     assert payload["exiftool"]["available"] is True
     assert payload["ffprobe"]["available"] is True
+    assert payload["ffmpeg"]["available"] is True
+    assert payload["image_engine"]["available"] is True
+    assert payload["video_engine"]["available"] is True
     assert payload["storage"]["ready"] is True
     assert payload["storage"]["retained_hours"] == 24
 

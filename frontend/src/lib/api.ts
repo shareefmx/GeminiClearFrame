@@ -1,5 +1,6 @@
 import { z } from 'zod';
 import {
+  BatchSummarySchema,
   CleanResponseSchema,
   DeleteJobResponseSchema,
   ErrorResponseSchema,
@@ -7,12 +8,17 @@ import {
   HistoryResponseSchema,
   InspectResponseSchema,
   JobDetailSchema,
+  LogsResponseSchema,
+  PrivacyPreviewResponseSchema,
   type ApiErrorBody,
+  type BatchSummary,
   type CleanCategory,
   type CleanResponse,
   type HealthResponse,
   type HistoryResponse,
   type JobDetail,
+  type LogsResponse,
+  type PrivacyPreviewResponse,
   type VerdictType,
 } from './schemas';
 
@@ -69,9 +75,13 @@ export function fetchHealth(): Promise<HealthResponse> {
   return apiFetch('/api/health', HealthResponseSchema);
 }
 
-export async function uploadMedia(file: File): Promise<{ jobId: string }> {
+export async function uploadMedia(
+  file: File,
+  operation = 'inspect',
+): Promise<{ jobId: string }> {
   const form = new FormData();
   form.append('file', file);
+  form.append('operation', operation);
   return apiFetch('/api/inspect', InspectResponseSchema, {
     method: 'POST',
     body: form,
@@ -107,10 +117,22 @@ export function fetchHistory(params: HistoryQueryParams = {}): Promise<HistoryRe
   return apiFetch(`/api/history${query ? `?${query}` : ''}`, HistoryResponseSchema);
 }
 
-export function deleteJob(jobId: string): Promise<{ deleted: boolean; id: string }> {
-  return apiFetch(`/api/jobs/${encodeURIComponent(jobId)}`, DeleteJobResponseSchema, {
-    method: 'DELETE',
-  });
+export function deleteJob(
+  jobId: string,
+  deleteFiles = true,
+): Promise<{ deleted: boolean; id: string; files_deleted: boolean }> {
+  return apiFetch(
+    `/api/jobs/${encodeURIComponent(jobId)}?delete_files=${deleteFiles}`,
+    DeleteJobResponseSchema,
+    { method: 'DELETE' },
+  );
+}
+
+export function fetchPrivacyPreview(jobId: string): Promise<PrivacyPreviewResponse> {
+  return apiFetch(
+    `/api/jobs/${encodeURIComponent(jobId)}/privacy-preview`,
+    PrivacyPreviewResponseSchema,
+  );
 }
 
 export function cleanJobMetadata(
@@ -122,4 +144,52 @@ export function cleanJobMetadata(
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ remove }),
   });
+}
+
+export function createBatch(files: File[], name = 'Media Batch'): Promise<BatchSummary> {
+  const form = new FormData();
+  form.append('name', name);
+  for (const file of files) {
+    form.append('files', file);
+  }
+  return apiFetch('/api/batches', BatchSummarySchema, {
+    method: 'POST',
+    body: form,
+  });
+}
+
+export function fetchBatches(): Promise<BatchSummary[]> {
+  return apiFetch('/api/batches', z.array(BatchSummarySchema));
+}
+
+export function batchAction(
+  batchId: string,
+  action: 'pause' | 'resume' | 'cancel' | 'retry',
+): Promise<BatchSummary> {
+  return apiFetch(
+    `/api/batches/${encodeURIComponent(batchId)}/${action}`,
+    BatchSummarySchema,
+    { method: 'POST' },
+  );
+}
+
+export interface LogsQueryParams {
+  severity?: string;
+  search?: string;
+  job_id?: string;
+  date_from?: string;
+  date_to?: string;
+  limit?: number;
+}
+
+export function fetchLogs(params: LogsQueryParams = {}): Promise<LogsResponse> {
+  const qs = new URLSearchParams();
+  if (params.severity) qs.set('severity', params.severity);
+  if (params.search) qs.set('search', params.search);
+  if (params.job_id) qs.set('job_id', params.job_id);
+  if (params.date_from) qs.set('date_from', params.date_from);
+  if (params.date_to) qs.set('date_to', params.date_to);
+  if (params.limit) qs.set('limit', String(params.limit));
+  const query = qs.toString();
+  return apiFetch(`/api/logs${query ? `?${query}` : ''}`, LogsResponseSchema);
 }

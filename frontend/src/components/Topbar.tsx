@@ -1,4 +1,4 @@
-import { ChevronRight } from 'lucide-react';
+import { ChevronRight, Shield } from 'lucide-react';
 import type { HealthResponse } from '../lib/schemas';
 
 interface TopbarProps {
@@ -28,14 +28,20 @@ export function Topbar({ pageTitle, health, isLoading, isError }: TopbarProps) {
   return (
     <header className="topbar">
       <nav className="breadcrumb" aria-label="Breadcrumb">
-        <span>ProvLog</span>
+        <span>MediaLens</span>
         <ChevronRight size={14} aria-hidden="true" />
         <span className="breadcrumb-current">{pageTitle}</span>
       </nav>
 
-      <div className="status-pill" role="status" aria-live="polite">
-        <span className={dotClass} aria-hidden="true" />
-        <span>{statusText}</span>
+      <div style={{ display: 'flex', alignItems: 'center', gap: 10 }}>
+        <div className="status-pill" title="Media stays on this machine">
+          <Shield size={13} color="var(--success)" aria-hidden="true" />
+          <span>Local Processing</span>
+        </div>
+        <div className="status-pill" role="status" aria-live="polite">
+          <span className={dotClass} aria-hidden="true" />
+          <span>{statusText}</span>
+        </div>
       </div>
     </header>
   );

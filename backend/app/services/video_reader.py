@@ -29,6 +29,8 @@ _VIDEO_AI_KEYWORDS = (
 @dataclass(frozen=True)
 class VideoMetadataAnalysis:
     container_info: dict[str, Any]
+    raw_streams: list[dict[str, Any]] = field(default_factory=list)
+    raw_format: dict[str, Any] = field(default_factory=dict)
     evidence: list[EvidenceItem] = field(default_factory=list)
 
 
@@ -72,7 +74,7 @@ def read_video_metadata(path: Path, settings: Settings) -> VideoMetadataAnalysis
         raise AppError(
             code="FFPROBE_ERROR",
             message="ffprobe failed to inspect the video container.",
-            hint="Verify the uploaded file is a valid MP4 or MOV video.",
+            hint="Verify the uploaded file is a valid MP4, MOV, MKV, WEBM, or AVI video.",
             status_code=422,
         )
 
@@ -95,9 +97,11 @@ def read_video_metadata(path: Path, settings: Settings) -> VideoMetadataAnalysis
             tags[f"format:{k}"] = v
 
     stream_summaries: list[dict[str, Any]] = []
+    raw_streams: list[dict[str, Any]] = []
     for idx, st in enumerate(streams):
         if not isinstance(st, dict):
             continue
+        raw_streams.append(st)
         stream_summaries.append(
             {
                 "index": idx,
@@ -135,4 +139,9 @@ def read_video_metadata(path: Path, settings: Settings) -> VideoMetadataAnalysis
         "streams": stream_summaries,
         "tags": tags,
     }
-    return VideoMetadataAnalysis(container_info=container_info, evidence=evidence)
+    return VideoMetadataAnalysis(
+        container_info=container_info,
+        raw_streams=raw_streams,
+        raw_format=fmt if isinstance(fmt, dict) else {},
+        evidence=evidence,
+    )

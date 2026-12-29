@@ -9,12 +9,16 @@ import { RepoNotesPage } from '../../pages/RepoNotesPage';
 
 const MOCK_HEALTH = {
   status: 'ok',
-  app: 'ProvLog',
-  subtitle: 'Media Inspector',
-  version: '0.1.0',
+  app: 'MediaLens',
+  subtitle: 'Understand Your Media. Protect Your Privacy. Preserve Its Provenance.',
+  version: '1.0.0',
   c2pa: { available: true, version: '0.39.2', detail: 'ready' },
   exiftool: { available: true, version: '13.68', detail: 'ready' },
   ffprobe: { available: true, version: 'ffprobe 9.1', detail: 'ready' },
+  ffmpeg: { available: true, version: 'ffmpeg 9.1', detail: 'ready' },
+  image_engine: { available: true, version: 'cv2-5.1', detail: '3-stage OpenCV NCC active' },
+  video_engine: { available: true, version: 'cv2-5.1', detail: '12-frame FFmpeg probe active' },
+  gpu: { available: false, version: 'CPU', detail: 'CPU fallback' },
   storage: { ready: true, uploads_bytes: 0, outputs_bytes: 0, retained_hours: 24 },
 };
 
@@ -49,7 +53,7 @@ describe('AppShell', () => {
       </QueryClientProvider>,
     );
 
-    expect(screen.getAllByText('ProvLog').length).toBeGreaterThan(0);
+    expect(screen.getAllByText('MediaLens').length).toBeGreaterThan(0);
     expect(
       screen.getByText(
         /No AI markers found\. This does not prove that the file is not AI-generated\./i,

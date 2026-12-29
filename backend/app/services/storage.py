@@ -1,3 +1,4 @@
+import contextlib
 import hashlib
 import logging
 import os
@@ -74,6 +75,19 @@ def resolve_output_path(settings: Settings, output_name: str) -> Path:
     return _ensure_contained(settings.outputs_dir / safe_name, settings.outputs_dir)
 
 
+def resolve_frame_path(settings: Settings, job_id: str, frame_name: str) -> Path:
+    safe_job = os.path.basename(job_id)
+    safe_frame = os.path.basename(frame_name)
+    if safe_job != job_id or safe_frame != frame_name or not safe_job or not safe_frame:
+        raise AppError(
+            code="INVALID_PATH",
+            message="Invalid frame path reference.",
+            hint="Verify the job ID and frame name.",
+            status_code=400,
+        )
+    return _ensure_contained(settings.frames_dir / safe_job / safe_frame, settings.frames_dir)
+
+
 def compute_sha256(path: Path) -> str:
     digest = hashlib.sha256()
     with path.open("rb") as fh:
@@ -132,7 +146,7 @@ async def store_upload(upload: UploadFile, settings: Settings) -> StoredUpload:
         validate_size_limit(total_bytes, detected.kind, settings)
 
         if detected.kind == "image":
-            verify_image_integrity(tmp_path.read_bytes())
+            verify_image_integrity(tmp_path.read_bytes(), detected.mime)
 
         storage_key = f"{uuid.uuid4().hex}{detected.extension}"
         final_path = resolve_upload_path(settings, storage_key)
@@ -166,6 +180,16 @@ def delete_job_files(settings: Settings, job: Job) -> None:
             out_path.unlink(missing_ok=True)
         except AppError:
             logger.warning("Skipping invalid output path during delete for job %s", job.id)
+
+    frames_job_dir = settings.frames_dir / os.path.basename(job.id)
+    if frames_job_dir.exists() and frames_job_dir.resolve().is_relative_to(
+        settings.frames_dir.resolve()
+    ):
+        for frame in frames_job_dir.iterdir():
+            if frame.is_file():
+                frame.unlink(missing_ok=True)
+        with contextlib.suppress(OSError):
+            frames_job_dir.rmdir()
 
 
 def purge_expired_files(db: Session, settings: Settings) -> int:

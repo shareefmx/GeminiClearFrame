@@ -8,11 +8,18 @@ import { applyTheme, getInitialTheme, type ThemeMode } from '../lib/theme';
 
 const ROUTE_TITLES: Record<string, string> = {
   '/': 'Overview',
-  '/inspect': 'Inspect',
-  '/history': 'History',
+  '/inspect': 'Quick Inspect',
+  '/image-analyzer': 'Image Analyzer',
+  '/video-analyzer': 'Video Analyzer',
+  '/ai-detection': 'AI Detection',
+  '/metadata': 'Metadata Inspector',
+  '/privacy-cleanup': 'Privacy Cleanup',
+  '/batch': 'Batch Processing',
+  '/history': 'Processing History',
+  '/logs': 'Live Logs',
   '/repo-notes': 'Repo Notes',
   '/settings': 'Settings',
-  '/help': 'Help',
+  '/help': 'Help & Documentation',
 };
 
 export function AppLayout() {
@@ -40,7 +47,7 @@ export function AppLayout() {
     refetchInterval: 30_000,
   });
 
-  const pageTitle = ROUTE_TITLES[location.pathname] ?? 'ProvLog';
+  const pageTitle = ROUTE_TITLES[location.pathname] ?? 'MediaLens';
 
   return (
     <div className="app-shell">

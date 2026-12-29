@@ -11,6 +11,12 @@ import { VerdictBadge } from '../components/VerdictBadge';
 import { deleteJob, fetchHistory } from '../lib/api';
 import type { HistoryItem, VerdictType } from '../lib/schemas';
 
+function formatBytes(bytes: number): string {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(2)} MB`;
+}
+
 export function HistoryPage() {
   const queryClient = useQueryClient();
   const [search, setSearch] = useState('');
@@ -22,6 +28,7 @@ export function HistoryPage() {
     { id: 'created_at', desc: true },
   ]);
   const [deleteTarget, setDeleteTarget] = useState<HistoryItem | null>(null);
+  const [alsoDeleteFiles, setAlsoDeleteFiles] = useState(false);
 
   const sortBy = (sorting[0]?.id as 'created_at' | 'filename' | 'size' | 'verdict') ?? 'created_at';
   const sortDir = sorting[0]?.desc ? 'desc' : 'asc';
@@ -42,9 +49,11 @@ export function HistoryPage() {
   });
 
   const deleteMutation = useMutation({
-    mutationFn: (id: string) => deleteJob(id),
+    mutationFn: ({ id, deleteFiles }: { id: string; deleteFiles: boolean }) =>
+      deleteJob(id, deleteFiles),
     onSuccess: () => {
       setDeleteTarget(null);
+      setAlsoDeleteFiles(false);
       void queryClient.invalidateQueries({ queryKey: ['history'] });
     },
   });
@@ -52,29 +61,23 @@ export function HistoryPage() {
   const columns = useMemo<ColumnDef<HistoryItem, unknown>[]>(
     () => [
       {
-        accessorKey: 'id',
-        header: 'ID',
-        enableSorting: false,
-        cell: ({ row }) => (
-          <span className="mono" title={row.original.id}>
-            {row.original.id.slice(0, 8)}
-          </span>
-        ),
-      },
-      {
         accessorKey: 'filename',
         header: 'File',
-        cell: ({ row }) => (
-          <div>
-            <Link
-              to={`/inspect?jobId=${encodeURIComponent(row.original.id)}`}
-              style={{ fontWeight: 600, color: 'var(--accent)' }}
-            >
-              {row.original.filename}
-            </Link>
-            <div style={{ fontSize: 11.5, color: 'var(--muted)' }}>{row.original.mime}</div>
-          </div>
-        ),
+        cell: ({ row }) => {
+          const targetRoute = row.original.mime.startsWith('video/')
+            ? `/video-analyzer?jobId=${encodeURIComponent(row.original.id)}`
+            : `/image-analyzer?jobId=${encodeURIComponent(row.original.id)}`;
+          return (
+            <div>
+              <Link to={targetRoute} style={{ fontWeight: 600, color: 'var(--accent)' }}>
+                {row.original.filename}
+              </Link>
+              <div className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                {row.original.mime} · {formatBytes(row.original.size)}
+              </div>
+            </div>
+          );
+        },
       },
       {
         accessorKey: 'sha256',
@@ -82,19 +85,41 @@ export function HistoryPage() {
         enableSorting: false,
         cell: ({ row }) => (
           <span className="mono" title={row.original.sha256}>
-            {row.original.sha256.slice(0, 14)}…
+            {row.original.sha256.slice(0, 12)}…
           </span>
         ),
       },
       {
+        accessorKey: 'operation',
+        header: 'Operation',
+        enableSorting: false,
+        cell: ({ row }) => <span className="mono">{row.original.operation}</span>,
+      },
+      {
         accessorKey: 'verdict',
-        header: 'Verdict',
-        cell: ({ row }) =>
-          row.original.verdict ? (
-            <VerdictBadge verdict={row.original.verdict} />
-          ) : (
-            <span className="badge badge-neutral">{row.original.status}</span>
-          ),
+        header: 'Findings',
+        cell: ({ row }) => (
+          <div style={{ display: 'grid', gap: 4 }}>
+            {row.original.verdict ? (
+              <VerdictBadge verdict={row.original.verdict} />
+            ) : (
+              <span className="badge badge-neutral">{row.original.status}</span>
+            )}
+            {row.original.watermark_detected && (
+              <span style={{ fontSize: 11, color: 'var(--warning)' }}>Visible watermark</span>
+            )}
+          </div>
+        ),
+      },
+      {
+        accessorKey: 'duration_ms',
+        header: 'Duration',
+        enableSorting: false,
+        cell: ({ row }) => (
+          <span className="mono" style={{ fontSize: 12 }}>
+            {row.original.duration_ms != null ? `${row.original.duration_ms} ms` : '—'}
+          </span>
+        ),
       },
       {
         accessorKey: 'created_at',
@@ -111,13 +136,13 @@ export function HistoryPage() {
         enableSorting: false,
         cell: ({ row }) => (
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
-            <Link to={`/inspect?jobId=${encodeURIComponent(row.original.id)}`}>
+            <Link to={`/metadata?jobId=${encodeURIComponent(row.original.id)}`}>
               <Button aria-label={`Inspect ${row.original.filename}`}>
                 <ExternalLink size={14} aria-hidden="true" />
               </Button>
             </Link>
             <a
-              href={`/api/jobs/${encodeURIComponent(row.original.id)}/report`}
+              href={`/api/jobs/${encodeURIComponent(row.original.id)}/report?format=json`}
               download
               className="btn"
               aria-label={`Export JSON report for ${row.original.filename}`}
@@ -125,9 +150,20 @@ export function HistoryPage() {
               <Download size={14} aria-hidden="true" />
               <span>JSON</span>
             </a>
+            <a
+              href={`/api/jobs/${encodeURIComponent(row.original.id)}/report?format=csv`}
+              download
+              className="btn"
+              aria-label={`Export CSV report for ${row.original.filename}`}
+            >
+              <span>CSV</span>
+            </a>
             <Button
               aria-label={`Delete ${row.original.filename}`}
-              onClick={() => setDeleteTarget(row.original)}
+              onClick={() => {
+                setAlsoDeleteFiles(false);
+                setDeleteTarget(row.original);
+              }}
             >
               <Trash2 size={14} aria-hidden="true" />
             </Button>
@@ -146,9 +182,9 @@ export function HistoryPage() {
     <>
       <div className="page-header">
         <div>
-          <h1 className="page-title">History</h1>
+          <h1 className="page-title">Processing History</h1>
           <p className="page-description">
-            Search, filter, sort, export JSON reports, or delete persisted inspection jobs.
+            Search, sort, filter, export JSON/CSV reports, or manage persisted processing records.
           </p>
         </div>
       </div>
@@ -309,16 +345,25 @@ export function HistoryPage() {
         onClose={() => setDeleteTarget(null)}
       >
         <p style={{ marginTop: 0 }}>
-          Delete inspection record and stored files for{' '}
-          <strong className="mono">{deleteTarget?.filename}</strong>? This action cannot be undone.
+          Delete history record for <strong className="mono">{deleteTarget?.filename}</strong>?
         </p>
+        <label style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 14, fontSize: 13 }}>
+          <input
+            type="checkbox"
+            checked={alsoDeleteFiles}
+            onChange={(e) => setAlsoDeleteFiles(e.target.checked)}
+          />
+          <span>Also delete stored media &amp; output files from disk</span>
+        </label>
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10 }}>
           <Button onClick={() => setDeleteTarget(null)}>Cancel</Button>
           <Button
             variant="danger"
             disabled={deleteMutation.isPending}
             onClick={() => {
-              if (deleteTarget) deleteMutation.mutate(deleteTarget.id);
+              if (deleteTarget) {
+                deleteMutation.mutate({ id: deleteTarget.id, deleteFiles: alsoDeleteFiles });
+              }
             }}
           >
             {deleteMutation.isPending ? 'Deleting...' : 'Confirm delete'}

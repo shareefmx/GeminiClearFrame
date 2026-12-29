@@ -24,7 +24,7 @@ def test_database_tables_and_cascade_delete(tmp_path: Path) -> None:
     init_db(settings)
     engine = get_engine(settings)
     tables = set(inspect(engine).get_table_names())
-    assert {"jobs", "evidence", "events", "outputs"}.issubset(tables)
+    assert {"batches", "jobs", "evidence", "events", "outputs"}.issubset(tables)
 
     session_factory = get_session_factory(settings)
     with session_factory() as db:
@@ -93,6 +93,8 @@ def test_alembic_upgrade_head(tmp_path: Path, monkeypatch) -> None:
 
         engine = get_engine(get_settings())
         tables = set(inspect(engine).get_table_names())
-        assert {"jobs", "evidence", "events", "outputs", "alembic_version"}.issubset(tables)
+        assert {"batches", "jobs", "evidence", "events", "outputs", "alembic_version"}.issubset(
+            tables
+        )
     finally:
         get_settings.cache_clear()

@@ -82,7 +82,7 @@ def test_history_search_filter_sort_paginate_report_and_delete(tmp_path: Path) -
 
     del_resp = client.delete(f"/api/jobs/{job2_id}")
     assert del_resp.status_code == 200
-    assert del_resp.json() == {"deleted": True, "id": job2_id}
+    assert del_resp.json() == {"deleted": True, "id": job2_id, "files_deleted": True}
 
     assert client.get(f"/api/jobs/{job2_id}").status_code == 404
     assert len(list(settings.uploads_dir.iterdir())) == 1

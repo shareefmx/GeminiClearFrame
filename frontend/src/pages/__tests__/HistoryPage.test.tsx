@@ -79,7 +79,7 @@ describe('HistoryPage', () => {
     await userEvent.click(screen.getByRole('button', { name: /confirm delete/i }));
     await waitFor(() => {
       expect(fetchMock).toHaveBeenCalledWith(
-        '/api/jobs/job-1111-2222',
+        '/api/jobs/job-1111-2222?delete_files=false',
         expect.objectContaining({ method: 'DELETE' }),
       );
     });

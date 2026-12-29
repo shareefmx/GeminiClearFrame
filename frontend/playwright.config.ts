@@ -7,7 +7,7 @@ export default defineConfig({
   retries: process.env.CI ? 1 : 0,
   reporter: [['list'], ['html', { open: 'never' }]],
   use: {
-    baseURL: 'http://127.0.0.1:5173',
+    baseURL: 'http://127.0.0.1:15173',
     trace: 'on-first-retry',
   },
   projects: [
@@ -19,15 +19,16 @@ export default defineConfig({
   webServer: [
     {
       command:
-        'sh -c "cd ../backend && PROVLOG_DATA_DIR=/tmp/provlog-e2e-data $( [ -x ../.venv/bin/python ] && echo ../.venv/bin/python || echo python3 ) -m uvicorn app.main:app --host 127.0.0.1 --port 8000"',
-      url: 'http://127.0.0.1:8000/api/health',
-      reuseExistingServer: !process.env.CI,
+        'sh -c "cd ../backend && PROVLOG_DATA_DIR=/tmp/medialens-e2e-data $( [ -x ../.venv/bin/python ] && echo ../.venv/bin/python || echo python3 ) -m uvicorn app.main:app --host 127.0.0.1 --port 18000"',
+      url: 'http://127.0.0.1:18000/api/health',
+      reuseExistingServer: false,
       timeout: 30_000,
     },
     {
-      command: 'npm run dev -- --host 127.0.0.1 --port 5173',
-      url: 'http://127.0.0.1:5173',
-      reuseExistingServer: !process.env.CI,
+      command:
+        'MEDIALENS_API_URL=http://127.0.0.1:18000 npm run dev -- --host 127.0.0.1 --port 15173',
+      url: 'http://127.0.0.1:15173',
+      reuseExistingServer: false,
       timeout: 30_000,
     },
   ],
