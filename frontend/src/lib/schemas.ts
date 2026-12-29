@@ -124,7 +124,7 @@ export const JobDetailSchema = z.object({
   evidence: z.array(EvidenceItemSchema),
   events: z.array(EventItemSchema),
   c2pa: C2paSummarySchema.nullable().optional(),
-  metadata: z.record(z.unknown()).default({}),
+  metadata: z.record(z.string(), z.unknown()).default({}),
   watermark: WatermarkSummarySchema.nullable().optional(),
   has_output: z.boolean(),
   error_message: z.string().nullable().optional(),
