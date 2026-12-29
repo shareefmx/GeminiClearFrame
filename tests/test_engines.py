@@ -359,3 +359,87 @@ def test_video_extended_flags_ansi_strip_and_auto_fallback(tmp_path: Path) -> No
     res_skip = run_engine("video", in_vid, out_noop, {"auto_fallback": True}, paths=paths)
     assert res_skip.status == "skipped"
     assert not out_noop.exists()
+
+
+def test_detect_video_diamond_region_on_synthetic_clip(tmp_path: Path) -> None:
+    import shutil
+    import subprocess
+
+    from clearframe.engines import detect_video_diamond_region
+
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        return
+
+    # Build a synthetic moving 640x360 video with a static 48x48 diamond at (480, 220)
+    mask = Image.new("L", (48, 48), 0)
+    half = 23.5
+    for yy in range(48):
+        ny = abs((yy - half) / half)
+        for xx in range(48):
+            nx = abs((xx - half) / half)
+            if (nx**0.52) + (ny**0.52) <= 1.0:
+                mask.putpixel((xx, yy), 110)
+
+    frames_dir = tmp_path / "frames"
+    frames_dir.mkdir()
+    for idx in range(6):
+        bg = Image.new("RGB", (640, 360), (40 + idx * 15, 70, 110 - idx * 8))
+        # Moving stripe so background varies
+        for x in range(idx * 80, min(640, idx * 80 + 120)):
+            for y in range(200, 360):
+                bg.putpixel((x, y), (90, 120, 140))
+        bg.paste((255, 255, 255), (480, 220), mask=mask)
+        bg.save(frames_dir / f"f_{idx:02d}.png")
+
+    wm_vid = tmp_path / "wm_test.mp4"
+    subprocess.run(
+        [
+            ffmpeg_bin,
+            "-y",
+            "-framerate",
+            "2",
+            "-i",
+            str(frames_dir / "f_%02d.png"),
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(wm_vid),
+        ],
+        capture_output=True,
+        check=True,
+    )
+    region = detect_video_diamond_region(wm_vid)
+    assert region is not None
+    rx, ry, rw, rh = [int(v) for v in region.split(",")]
+    assert abs(rx - 480) <= 10
+    assert abs(ry - 220) <= 10
+    assert 32 <= rw <= 64
+    assert rw == rh
+
+    # Clean moving video without watermark must return None
+    clean_dir = tmp_path / "clean_frames"
+    clean_dir.mkdir()
+    for idx in range(6):
+        bg = Image.new("RGB", (640, 360), (40 + idx * 15, 70, 110 - idx * 8))
+        bg.save(clean_dir / f"f_{idx:02d}.png")
+    clean_vid = tmp_path / "clean_test.mp4"
+    subprocess.run(
+        [
+            ffmpeg_bin,
+            "-y",
+            "-framerate",
+            "2",
+            "-i",
+            str(clean_dir / "f_%02d.png"),
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(clean_vid),
+        ],
+        capture_output=True,
+        check=True,
+    )
+    assert detect_video_diamond_region(clean_vid) is None

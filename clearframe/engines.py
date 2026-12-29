@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import math
 import os
 import platform
 import re
@@ -706,6 +707,158 @@ def _invoke_binary_once(
     return (exit_code, lines)
 
 
+def _make_diamond_template(size: int) -> tuple[list[float], float]:
+    half = (size - 1) / 2.0
+    tpl: list[float] = []
+    for yy in range(size):
+        ny = abs((yy - half) / half)
+        for xx in range(size):
+            nx = abs((xx - half) / half)
+            tpl.append(1.0 if (nx**0.52) + (ny**0.52) <= 1.0 else 0.0)
+    mean = sum(tpl) / len(tpl)
+    centered = [v - mean for v in tpl]
+    return centered, math.sqrt(sum(v * v for v in centered))
+
+
+def detect_video_diamond_region(input_path: Path) -> str | None:
+    """Locate a stationary bottom-right Gemini diamond across multiple video frames."""
+    ffmpeg_bin = shutil.which("ffmpeg")
+    ffprobe_bin = shutil.which("ffprobe")
+    if not ffmpeg_bin or not ffprobe_bin or not input_path.is_file():
+        return None
+    try:
+        from PIL import Image, ImageFilter
+
+        probe = subprocess.run(
+            [
+                ffprobe_bin,
+                "-v",
+                "quiet",
+                "-select_streams",
+                "v:0",
+                "-show_entries",
+                "stream=width,height:format=duration",
+                "-of",
+                "csv=p=0",
+                str(input_path),
+            ],
+            capture_output=True,
+            text=True,
+            timeout=10,
+            shell=False,
+            check=False,
+        )
+        if probe.returncode != 0 or not probe.stdout.strip():
+            return None
+        parts = [p for line in probe.stdout.strip().splitlines() for p in line.split(",") if p]
+        if len(parts) < 2:
+            return None
+        w, h = int(parts[0]), int(parts[1])
+        dur = float(parts[2]) if len(parts) > 2 else 5.0
+        if w < 160 or h < 160:
+            return None
+
+        cw = min(w, max(240, int(w * 0.25)))
+        ch = min(h, max(200, int(h * 0.32)))
+        ox, oy = w - cw, h - ch
+        sample_fps = max(0.5, min(2.0, 10.0 / max(1.0, dur)))
+
+        extract = subprocess.run(
+            [
+                ffmpeg_bin,
+                "-v",
+                "quiet",
+                "-i",
+                str(input_path),
+                "-vf",
+                f"fps={sample_fps:.2f},crop={cw}:{ch}:{ox}:{oy}",
+                "-vframes",
+                "10",
+                "-f",
+                "rawvideo",
+                "-pix_fmt",
+                "gray",
+                "pipe:1",
+            ],
+            capture_output=True,
+            timeout=20,
+            shell=False,
+            check=False,
+        )
+        raw = extract.stdout
+        n = len(raw) // (cw * ch)
+        if extract.returncode != 0 or n < 3:
+            return None
+
+        rad = max(14, min(w, h) // 36)
+        diffs: list[list[float]] = []
+        for i in range(n):
+            im = Image.frombytes("L", (cw, ch), raw[i * cw * ch : (i + 1) * cw * ch])
+            bl = im.filter(ImageFilter.GaussianBlur(radius=rad))
+            p_im = list(getattr(im, "get_flattened_data", im.getdata)())
+            p_bl = list(getattr(bl, "get_flattened_data", bl.getdata)())
+            diffs.append([max(0.0, p_im[j] - p_bl[j]) for j in range(cw * ch)])
+
+        idx_q = max(1, int(n * 0.25))
+        stat_map = [sorted(diffs[f][j] for f in range(n))[idx_q] for j in range(cw * ch)]
+
+        best_v, px, py = -1.0, 0, 0
+        for yy in range(16, ch - 16):
+            row = yy * cw
+            for xx in range(16, cw - 16):
+                v = stat_map[row + xx]
+                if v > best_v:
+                    best_v, px, py = v, xx, yy
+        if best_v < 5.0:
+            return None
+
+        wsum, sx, sy = 0.0, 0.0, 0.0
+        for yy in range(max(16, py - 32), min(ch - 16, py + 33)):
+            for xx in range(max(16, px - 32), min(cw - 16, px + 33)):
+                v = stat_map[yy * cw + xx]
+                if v >= best_v * 0.25:
+                    wsum += v
+                    sx += xx * v
+                    sy += yy * v
+        if wsum <= 0:
+            return None
+        cx = ox + round(sx / wsum)
+        cy = oy + round(sy / wsum)
+
+        best_ncc = (-1.0, 0)
+        for s in (36, 40, 44, 48, 52, 56, 64, 72, 96):
+            if s > cw - 32 or s > ch - 32:
+                continue
+            tpl, tnorm = _make_diamond_template(s)
+            for dy0 in (-2, 0, 2):
+                for dx0 in (-2, 0, 2):
+                    lx = cx - ox - s // 2 + dx0
+                    ly = cy - oy - s // 2 + dy0
+                    if lx < 0 or ly < 0 or lx + s > cw or ly + s > ch:
+                        continue
+                    patch: list[float] = []
+                    for dy in range(s):
+                        off = (ly + dy) * cw + lx
+                        patch.extend(stat_map[off : off + s])
+                    pm = sum(patch) / len(patch)
+                    num = sum((pv - pm) * tv for pv, tv in zip(patch, tpl, strict=True))
+                    pv2 = sum((pv - pm) ** 2 for pv in patch)
+                    if pv2 > 1e-6:
+                        ncc = num / (math.sqrt(pv2) * tnorm)
+                        if ncc > best_ncc[0]:
+                            best_ncc = (ncc, s)
+
+        if best_ncc[0] < 0.58 or best_ncc[1] <= 0:
+            return None
+
+        box_size = max(32, min(96, round(best_ncc[1] * 0.75 / 2) * 2))
+        rx = max(0, min(w - box_size, cx - box_size // 2))
+        ry = max(0, min(h - box_size, cy - box_size // 2))
+        return f"{rx},{ry},{box_size},{box_size}"
+    except (OSError, subprocess.SubprocessError, ValueError):
+        return None
+
+
 def _is_auto_video_mode(options: dict[str, Any] | None) -> bool:
     opts = options or {}
     if not opts.get("auto_fallback", True):
@@ -756,34 +909,46 @@ def run_engine(
 
     if exit_code == 1 and media_type == "video" and _is_auto_video_mode(options):
         base_opts = dict(options or {})
-        fallback_passes: list[tuple[str, dict[str, Any], bool]] = [
-            (
-                "Trying small Veo text profile (--mark veo)...",
-                {**base_opts, "mark": "veo", "threshold": base_opts.get("threshold") or 0.2},
-                False,
-            ),
-            (
-                "Trying multi-scale bottom-right search (--region br:auto --snap)...",
-                {
-                    **base_opts,
-                    "region": "br:auto",
-                    "snap": True,
-                    "snap_threshold": 0.5,
-                    "threshold": 0.15,
-                },
-                True,
-            ),
-            (
-                "Trying 720p standard profile (--variant 720p-1)...",
-                {**base_opts, "variant": "720p-1", "threshold": 0.15},
-                True,
-            ),
-            (
-                "Trying 720p compact profile (--variant 720p-2)...",
-                {**base_opts, "variant": "720p-2", "threshold": 0.15},
-                True,
-            ),
-        ]
+        fallback_passes: list[tuple[str, dict[str, Any], bool]] = []
+        temporal_region = detect_video_diamond_region(input_path)
+        if temporal_region:
+            fallback_passes.append(
+                (
+                    f"Detected corner diamond at --region {temporal_region}; removing...",
+                    {**base_opts, "region": temporal_region, "force": True, "threshold": 0.0},
+                    True,
+                )
+            )
+        fallback_passes.extend(
+            [
+                (
+                    "Trying small Veo text profile (--mark veo)...",
+                    {**base_opts, "mark": "veo", "threshold": base_opts.get("threshold") or 0.2},
+                    False,
+                ),
+                (
+                    "Trying multi-scale bottom-right search (--region br:auto --snap)...",
+                    {
+                        **base_opts,
+                        "region": "br:auto",
+                        "snap": True,
+                        "snap_threshold": 0.5,
+                        "threshold": 0.15,
+                    },
+                    True,
+                ),
+                (
+                    "Trying 720p standard profile (--variant 720p-1)...",
+                    {**base_opts, "variant": "720p-1", "threshold": 0.15},
+                    True,
+                ),
+                (
+                    "Trying 720p compact profile (--variant 720p-2)...",
+                    {**base_opts, "variant": "720p-2", "threshold": 0.15},
+                    True,
+                ),
+            ]
+        )
         for label, pass_opts, require_matched in fallback_passes:
             if on_log:
                 on_log("info", label, None)

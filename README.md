@@ -22,14 +22,12 @@
 </p>
 
 <p>
-  <a href="https://shareefmottath.tech">Website</a> ·
   <a href="#before--after">Before &amp; After</a> ·
   <a href="#features">Features</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#output-resolution">Output Resolution</a> ·
   <a href="#cli-reference">CLI Reference</a> ·
   <a href="#architecture">Architecture</a> ·
-  <a href="#project-structure">Project Structure</a> ·
   <a href="#responsible-use">Responsible Use</a>
 </p>
 
