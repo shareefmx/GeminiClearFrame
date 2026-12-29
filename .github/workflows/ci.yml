@@ -31,6 +31,9 @@ jobs:
       - name: Run Ruff lint
         working-directory: backend
         run: ruff check app tests
+      - name: Run Mypy type check
+        working-directory: backend
+        run: mypy app --ignore-missing-imports
       - name: Run Pytest
         working-directory: backend
         run: pytest -v
@@ -131,7 +134,7 @@ jobs:
       - name: Validate Compose configuration
         run: docker compose config --quiet
       - name: Build single-image Dockerfile
-        run: docker build -t provlog:ci .
+        run: docker build -t medialens:ci .
       - name: Build and start Docker Compose stack
         run: docker compose up -d --build
       - name: Verify Compose backend and frontend health
