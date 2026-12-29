@@ -16,7 +16,27 @@ This guide covers local development setup on **macOS**, **Linux**, and **Windows
 
 ---
 
-## Option 1: Docker Compose (Recommended)
+## Option 1: Single-Command Local CLI (`medialens`)
+
+After installing system requirements (`python3.12`, `node`, `exiftool`, `ffmpeg`):
+
+```bash
+git clone https://github.com/shareefmx/ProvLog.git
+cd ProvLog
+./scripts/install-cli.sh
+```
+
+Now run `medialens` from **anywhere** in your terminal (or `./start.sh` inside the repo) to migrate SQLite, launch both backend and frontend together, and open `http://127.0.0.1:5173`:
+
+```bash
+medialens
+```
+
+Optional flags: `medialens --no-open`, `medialens --backend-port 8010`, `medialens --frontend-port 5174`, `medialens --help`. Ensure `~/.local/bin` is on your `PATH`.
+
+---
+
+## Option 2: Docker Compose
 
 Docker builds the frontend Nginx container and Python 3.12 backend container with ExifTool, FFmpeg, FFprobe, OpenCV, Pillow, and `c2pa-python` pre-installed.
 

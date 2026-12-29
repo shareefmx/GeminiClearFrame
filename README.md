@@ -45,6 +45,41 @@ All inspection and metadata cleanup execute locally on your machine — uploaded
 
 ---
 
+## Quick Start (One CLI Command — Anywhere in Terminal)
+
+Install the global `medialens` CLI command once (symlinks `start.sh` into `~/.local/bin/medialens`):
+
+```bash
+git clone https://github.com/shareefmx/ProvLog.git
+cd ProvLog
+./scripts/install-cli.sh
+```
+
+Then start both the **FastAPI backend** and **Vite frontend** with a single command from **any directory** in your terminal:
+
+```bash
+medialens
+```
+
+Or run directly from the repository root without installing globally:
+
+```bash
+./start.sh
+```
+
+What `medialens` does automatically:
+- Applies SQLite Alembic migrations (`alembic upgrade head`).
+- Starts the FastAPI backend and Vite frontend together (picking free ports if `8000` or `5173` are already in use).
+- Opens `http://127.0.0.1:5173` in your default browser (use `medialens --no-open` to skip opening a tab).
+- Stops both backend and frontend cleanly when you press `Ctrl+C`.
+
+CLI options:
+- `medialens` — start backend + frontend and open the web UI
+- `medialens --no-open` — start both services without opening a browser
+- `medialens --backend-port <PORT>` / `medialens --frontend-port <PORT>` — override default ports (`8000` / `5173`)
+- `medialens install` — install/refresh `~/.local/bin/medialens`
+- `medialens --help` — show CLI usage
+
 ## Quick Start (Docker Compose)
 
 ```bash
