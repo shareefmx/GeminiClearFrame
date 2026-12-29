@@ -140,35 +140,6 @@ Scale images or videos cleanly in **Clean + Scale** or **Scale Only** mode while
 
 ---
 
-## Project Structure
-
-```text
-GeminiClearFrame/
-├── assets/
-│   ├── logo.png              # Project logo
-│   ├── image-before.jpg      # Sample image 1 with corner watermark
-│   ├── image-after.jpg       # Cleaned sample image 1
-│   ├── image2-before.jpg     # Sample image 2 with corner watermark
-│   ├── image2-after.jpg      # Cleaned sample image 2
-│   ├── video-before.gif      # 10s landscape video comparison (before)
-│   ├── video-after.gif       # 10s landscape video comparison (after)
-│   ├── video2-before.gif     # 10s vertical video comparison (before)
-│   └── video2-after.gif      # 10s vertical video comparison (after)
-├── clearframe/
-│   ├── cli.py                # Global CLI launcher (`geminiclearframe` / `clearframe`)
-│   ├── config.py             # OS user data paths & settings defaults
-│   ├── engines.py            # SHA-256 engine installer, runner & EXIF/XMP metadata helpers
-│   ├── media_editor.py       # Pillow & FFmpeg 480p-2160p scaling & media enhancement backend
-│   ├── jobs.py               # SQLite job persistence & image/video worker pools
-│   ├── server.py             # FastAPI REST + SSE backend & static dashboard host
-│   └── web/                  # Vanilla HTML/CSS/JS dashboard + logo assets
-├── tests/                    # Unit, security, CLI, media editor & API integration tests
-├── engines.json              # Pinned per-OS engine URLs & SHA-256 checksums
-└── pyproject.toml            # Package metadata, dependencies & tooling config
-```
-
----
-
 ## Development & Verification
 
 ```bash
