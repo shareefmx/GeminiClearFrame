@@ -25,8 +25,11 @@ LogCallback = Callable[[str, str, int | None], None]
 
 _DENOISE_MODES = {"ai", "ns", "telea", "soft", "off"}
 _VIDEO_VARIANTS = {"auto", "720p-1", "720p-2"}
-_REGION_RE = re.compile(r"^(?:\d+,\d+,\d+,\d+|br:(?:\d+,\d+|auto),\d+,\d+)$")
+_VIDEO_MARKS = {"auto", "diamond", "veo"}
+_REGION_RE = re.compile(r"^(?:\d+,\d+,\d+,\d+|br:auto|br:(?:\d+,\d+|auto),\d+,\d+)$")
 _PROGRESS_RE = re.compile(r"(\d{1,3})%\s*\((\d+)/(\d+)\)")
+_ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
+_MATCHED_FRAMES_RE = re.compile(r"(\d+)/(\d+)\s+frames")
 
 
 class EngineError(RuntimeError):
@@ -381,6 +384,9 @@ def build_video_command(
         "--no-banner",
     ]
 
+    if bool(opts.get("force")):
+        cmd.append("--force")
+
     if bool(opts.get("legacy")):
         cmd.append("--legacy")
 
@@ -390,9 +396,29 @@ def build_video_command(
     if bool(opts.get("cpu")):
         cmd.append("--cpu")
 
+    mark = str(opts.get("mark", "auto")).lower()
+    if mark not in _VIDEO_MARKS:
+        raise ValueError(f"Unsupported video mark '{mark}'.")
+    if mark != "auto":
+        cmd.extend(["--mark", mark])
+
+    if opts.get("threshold") is not None and opts.get("threshold") != "":
+        threshold = _validate_float(opts["threshold"], "threshold", 0.0, 1.0)
+        cmd.extend(["--threshold", f"{threshold:g}"])
+
+    if opts.get("denoise") is not None and opts.get("denoise") != "":
+        denoise = str(opts["denoise"]).lower()
+        if denoise not in _DENOISE_MODES:
+            raise ValueError(f"Unsupported denoise mode '{denoise}'.")
+        cmd.extend(["--denoise", denoise])
+
     if opts.get("sigma") is not None and opts.get("sigma") != "":
         sigma = _validate_float(opts["sigma"], "sigma", 1.0, 150.0)
         cmd.extend(["--sigma", f"{sigma:g}"])
+
+    if opts.get("strength") is not None and opts.get("strength") != "":
+        strength = _validate_float(opts["strength"], "strength", 0.0, 300.0)
+        cmd.extend(["--strength", f"{strength:g}"])
 
     variant = str(opts.get("variant", "auto"))
     if variant not in _VIDEO_VARIANTS:
@@ -403,8 +429,24 @@ def build_video_command(
     region = str(opts.get("region") or "").strip()
     if region:
         if not _REGION_RE.match(region):
-            raise ValueError("region must match 'x,y,w,h', 'br:mx,my,w,h', or 'br:auto,w,h'.")
+            raise ValueError(
+                "region must match 'x,y,w,h', 'br:auto', 'br:mx,my,w,h', or 'br:auto,w,h'."
+            )
         cmd.extend(["--region", region])
+
+    fallback_region = str(opts.get("fallback_region") or "").strip()
+    if fallback_region:
+        if not _REGION_RE.match(fallback_region):
+            raise ValueError(
+                "fallback_region must match 'x,y,w,h', 'br:auto', 'br:mx,my,w,h', or 'br:auto,w,h'."
+            )
+        cmd.extend(["--fallback-region", fallback_region])
+
+    if bool(opts.get("snap")):
+        cmd.append("--snap")
+        if opts.get("snap_threshold") is not None and opts.get("snap_threshold") != "":
+            snap_t = _validate_float(opts["snap_threshold"], "snap_threshold", 0.0, 1.0)
+            cmd.extend(["--snap-threshold", f"{snap_t:g}"])
 
     if opts.get("veo_alpha") is not None and opts.get("veo_alpha") != "":
         alpha = _validate_float(opts["veo_alpha"], "veo_alpha", 0.05, 3.0)
@@ -589,6 +631,19 @@ def apply_custom_metadata(
     return True
 
 
+def _strip_ansi(text: str) -> str:
+    return _ANSI_RE.sub("", text).strip()
+
+
+def _has_matched_frames(lines: list[str]) -> bool:
+    """Return True if summary reported >0 matched frames (or if line format has no frame ratio)."""
+    for ln in reversed(lines):
+        m = _MATCHED_FRAMES_RE.search(ln)
+        if m:
+            return int(m.group(1)) > 0
+    return True
+
+
 def _read_stream_chunks(pipe: Any, on_chunk: Callable[[str], None]) -> None:
     buf = bytearray()
     while True:
@@ -597,16 +652,72 @@ def _read_stream_chunks(pipe: Any, on_chunk: Callable[[str], None]) -> None:
             break
         if ch in (b"\n", b"\r"):
             if buf:
-                line = buf.decode("utf-8", errors="replace").strip()
+                line = _strip_ansi(buf.decode("utf-8", errors="replace"))
                 buf.clear()
                 if line:
                     on_chunk(line)
         else:
             buf.extend(ch)
     if buf:
-        line = buf.decode("utf-8", errors="replace").strip()
+        line = _strip_ansi(buf.decode("utf-8", errors="replace"))
         if line:
             on_chunk(line)
+
+
+def _invoke_binary_once(
+    cmd: list[str],
+    cwd: Path,
+    timeout_s: int,
+    on_log: LogCallback | None = None,
+) -> tuple[int, list[str]]:
+    lines: list[str] = []
+    proc = subprocess.Popen(
+        cmd,
+        stdout=subprocess.PIPE,
+        stderr=subprocess.STDOUT,
+        shell=False,
+        cwd=str(cwd),
+    )
+
+    def _handle_line(line: str) -> None:
+        lines.append(line)
+        if not on_log:
+            return
+        match = _PROGRESS_RE.search(line)
+        if match:
+            pct = max(15, min(95, int(match.group(1))))
+            on_log("info", line, pct)
+        elif "[SKIP]" in line:
+            on_log("warning", line, None)
+        elif "error" in line.lower() or "fail" in line.lower():
+            on_log("error", line, None)
+        else:
+            on_log("info", line, None)
+
+    try:
+        if proc.stdout is not None:
+            _read_stream_chunks(proc.stdout, _handle_line)
+        exit_code = proc.wait(timeout=timeout_s)
+    except subprocess.TimeoutExpired:
+        proc.kill()
+        proc.wait()
+        return (-1, [f"Engine timed out after {timeout_s} seconds."])
+
+    return (exit_code, lines)
+
+
+def _is_auto_video_mode(options: dict[str, Any] | None) -> bool:
+    opts = options or {}
+    if not opts.get("auto_fallback", True):
+        return False
+    return (
+        not bool(opts.get("legacy"))
+        and not bool(opts.get("force"))
+        and not bool(opts.get("snap"))
+        and str(opts.get("mark", "auto")).lower() == "auto"
+        and str(opts.get("variant", "auto")) == "auto"
+        and not str(opts.get("region") or "").strip()
+    )
 
 
 def run_engine(
@@ -639,56 +750,74 @@ def run_engine(
     if on_log:
         on_log("info", f"Starting {engine_name} engine ({binary.name}).", 15)
 
-    lines: list[str] = []
-    proc = subprocess.Popen(
-        cmd,
-        stdout=subprocess.PIPE,
-        stderr=subprocess.STDOUT,
-        shell=False,
-        cwd=str(output_path.parent),
-    )
+    exit_code, lines = _invoke_binary_once(cmd, output_path.parent, timeout_s, on_log=on_log)
+    if exit_code == -1:
+        return EngineResult(status="failed", exit_code=-1, message=lines[-1])
 
-    def _handle_line(line: str) -> None:
-        lines.append(line)
-        if not on_log:
-            return
-        match = _PROGRESS_RE.search(line)
-        if match:
-            pct = max(15, min(95, int(match.group(1))))
-            on_log("info", line, pct)
-        elif "[SKIP]" in line:
-            on_log("warning", line, None)
-        elif "error" in line.lower() or "fail" in line.lower():
-            on_log("error", line, None)
-        else:
-            on_log("info", line, None)
-
-    try:
-        if proc.stdout is not None:
-            _read_stream_chunks(proc.stdout, _handle_line)
-        exit_code = proc.wait(timeout=timeout_s)
-    except subprocess.TimeoutExpired:
-        proc.kill()
-        proc.wait()
-        return EngineResult(
-            status="failed",
-            exit_code=-1,
-            message=f"Engine timed out after {timeout_s} seconds.",
-        )
+    if exit_code == 1 and media_type == "video" and _is_auto_video_mode(options):
+        base_opts = dict(options or {})
+        fallback_passes: list[tuple[str, dict[str, Any], bool]] = [
+            (
+                "Trying small Veo text profile (--mark veo)...",
+                {**base_opts, "mark": "veo", "threshold": base_opts.get("threshold") or 0.2},
+                False,
+            ),
+            (
+                "Trying multi-scale bottom-right search (--region br:auto --snap)...",
+                {
+                    **base_opts,
+                    "region": "br:auto",
+                    "snap": True,
+                    "snap_threshold": 0.5,
+                    "threshold": 0.15,
+                },
+                True,
+            ),
+            (
+                "Trying 720p standard profile (--variant 720p-1)...",
+                {**base_opts, "variant": "720p-1", "threshold": 0.15},
+                True,
+            ),
+            (
+                "Trying 720p compact profile (--variant 720p-2)...",
+                {**base_opts, "variant": "720p-2", "threshold": 0.15},
+                True,
+            ),
+        ]
+        for label, pass_opts, require_matched in fallback_passes:
+            if on_log:
+                on_log("info", label, None)
+            stage_out = output_path.parent / f".fallback_{output_path.name}"
+            stage_out.unlink(missing_ok=True)
+            pass_cmd = build_video_command(binary, input_path, stage_out, pass_opts)
+            p_code, p_lines = _invoke_binary_once(
+                pass_cmd, output_path.parent, timeout_s, on_log=on_log
+            )
+            if (
+                p_code == 0
+                and stage_out.is_file()
+                and stage_out.stat().st_size > 0
+                and (not require_matched or _has_matched_frames(p_lines))
+            ):
+                stage_out.replace(output_path)
+                exit_code = 0
+                lines = p_lines
+                break
+            stage_out.unlink(missing_ok=True)
 
     if exit_code == 0 and output_path.is_file() and output_path.stat().st_size > 0:
         preserved = _preserve_metadata(input_path, output_path, media_type)
         if on_log and preserved:
             on_log("info", "Preserved source EXIF/XMP metadata on output.", 97)
         custom_meta = (options or {}).get("metadata") if isinstance(options, dict) else None
-        if isinstance(custom_meta, dict) and any(
-            str(v or "").strip() for v in custom_meta.values()
+        if (
+            isinstance(custom_meta, dict)
+            and any(str(v or "").strip() for v in custom_meta.values())
+            and apply_custom_metadata(output_path, media_type, custom_meta)
         ):
-            updated = apply_custom_metadata(output_path, media_type, custom_meta)
-            if updated:
-                preserved = True
-                if on_log:
-                    on_log("info", "Applied custom user metadata fields to output.", 99)
+            preserved = True
+            if on_log:
+                on_log("info", "Applied custom user metadata fields to output.", 99)
         return EngineResult(
             status="completed",
             exit_code=0,
@@ -698,6 +827,11 @@ def run_engine(
 
     if exit_code == 1:
         skip_line = next((ln for ln in lines if "[SKIP]" in ln), "No visible watermark detected.")
+        if media_type == "video" and _is_auto_video_mode(options):
+            skip_line = (
+                f"{skip_line} Try selecting 'Veo text (legacy)' or 'Custom corner (Snap)' "
+                "in Watermark type if the video has an older Veo or non-standard mark."
+            )
         return EngineResult(status="skipped", exit_code=1, message=skip_line)
 
     tail = lines[-1] if lines else f"Engine exited with code {exit_code}."

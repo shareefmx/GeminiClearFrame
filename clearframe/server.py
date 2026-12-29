@@ -50,7 +50,7 @@ from clearframe.media_editor import (
 
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
 _SAFE_NAME_RE = re.compile(r"[^A-Za-z0-9._-]+")
-_REGION_RE = re.compile(r"^(?:\d+,\d+,\d+,\d+|br:(?:\d+,\d+|auto),\d+,\d+)$")
+_REGION_RE = re.compile(r"^(?:\d+,\d+,\d+,\d+|br:auto|br:(?:\d+,\d+|auto),\d+,\d+)$")
 
 _MIME_MAP = {
     ".jpg": "image/jpeg",
@@ -122,12 +122,21 @@ class ImageJobOptions(BaseModel):
 
 class VideoJobOptions(BaseModel):
     mode: Literal["watermark", "edit", "watermark_and_edit"] = "watermark"
+    mark: Literal["auto", "diamond", "veo"] = "auto"
     legacy: bool = False
     ml: bool = False
     cpu: bool = False
+    denoise: Literal["ai", "ns", "telea", "soft", "off"] | None = None
     sigma: float = Field(default=50.0, ge=1.0, le=150.0)
+    strength: float | None = Field(default=None, ge=0.0, le=300.0)
+    threshold: float | None = Field(default=None, ge=0.0, le=1.0)
     variant: Literal["auto", "720p-1", "720p-2"] = "auto"
     region: str = ""
+    fallback_region: str = ""
+    snap: bool = False
+    snap_threshold: float | None = Field(default=None, ge=0.0, le=1.0)
+    force: bool = False
+    auto_fallback: bool = True
     veo_alpha: float | None = Field(default=None, ge=0.05, le=3.0)
     edit: EditOptions = Field(default_factory=EditOptions)
     metadata: MetadataFields = Field(default_factory=MetadataFields)
@@ -357,7 +366,19 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
                 if region and not _REGION_RE.match(region):
                     raise HTTPException(
                         status_code=400,
-                        detail="region must match 'x,y,w,h', 'br:mx,my,w,h', or 'br:auto,w,h'.",
+                        detail=(
+                            "region must match 'x,y,w,h', 'br:auto', "
+                            "'br:mx,my,w,h', or 'br:auto,w,h'."
+                        ),
+                    )
+                fb_region = str(raw_opts.get("fallback_region") or "").strip()
+                if fb_region and not _REGION_RE.match(fb_region):
+                    raise HTTPException(
+                        status_code=400,
+                        detail=(
+                            "fallback_region must match 'x,y,w,h', 'br:auto', "
+                            "'br:mx,my,w,h', or 'br:auto,w,h'."
+                        ),
                     )
                 try:
                     validated_opts = VideoJobOptions(**raw_opts).model_dump()

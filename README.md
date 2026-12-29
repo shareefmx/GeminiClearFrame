@@ -23,6 +23,7 @@
 
 <p>
   <a href="https://shareefmottath.tech">Website</a> ·
+  <a href="#before--after">Before &amp; After</a> ·
   <a href="#features">Features</a> ·
   <a href="#quick-start">Quick Start</a> ·
   <a href="#output-resolution">Output Resolution</a> ·
@@ -47,6 +48,23 @@
 - **Interactive Workspace:** Interactive image Before/After comparison slider, side-by-side video playback, probed input/output media dimensions, and a live SSE streaming log modal.
 - **Persistent Queue & EXIF/XMP Safety:** SQLite-backed history with search, filtering, sorting, retry, and deletion. Originals are never overwritten, and EXIF/XMP tags are preserved and editable.
 - **Pinned Engine Integrity:** Processing binaries are stored per OS in your user data folder and verified against pinned SHA-256 checksums before installation.
+
+---
+
+## Before & After
+
+### Image Comparison
+
+| Before (With Watermark) | After (Cleaned by GeminiClearFrame) |
+| :---: | :---: |
+| <img src="assets/image-before.jpg" alt="Image 1 before watermark removal" width="420" /> | <img src="assets/image-after.jpg" alt="Image 1 after watermark removal" width="420" /> |
+| <img src="assets/image2-before.jpg" alt="Image 2 before watermark removal" width="420" /> | <img src="assets/image2-after.jpg" alt="Image 2 after watermark removal" width="420" /> |
+
+### Video Comparison (10s Preview)
+
+| Before (With Watermark) | After (Cleaned by GeminiClearFrame) |
+| :---: | :---: |
+| <img src="assets/video-before.gif" alt="10-second video before watermark removal" width="420" /> | <img src="assets/video-after.gif" alt="10-second video after watermark removal" width="420" /> |
 
 ---
 
@@ -128,7 +146,13 @@ Scale images or videos cleanly in **Clean + Scale** or **Scale Only** mode while
 ```text
 GeminiClearFrame/
 ├── assets/
-│   └── logo.png              # Project logo
+│   ├── logo.png              # Project logo
+│   ├── image-before.jpg      # Sample image 1 with corner watermark
+│   ├── image-after.jpg       # Cleaned sample image 1
+│   ├── image2-before.jpg     # Sample image 2 with corner watermark
+│   ├── image2-after.jpg      # Cleaned sample image 2
+│   ├── video-before.gif      # 10s video comparison (before)
+│   └── video-after.gif       # 10s video comparison (after)
 ├── clearframe/
 │   ├── cli.py                # Global CLI launcher (`geminiclearframe` / `clearframe`)
 │   ├── config.py             # OS user data paths & settings defaults

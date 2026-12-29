@@ -267,3 +267,95 @@ def test_real_exiftool_roundtrip_if_available(tmp_path: Path) -> None:
     meta = read_media_metadata(out)
     assert meta.get("EXIF:Artist") == "Shareef M"
     assert meta.get("XMP:Title") == "Studio"
+
+
+def test_video_extended_flags_ansi_strip_and_auto_fallback(tmp_path: Path) -> None:
+    from clearframe.engines import _has_matched_frames, _strip_ansi
+
+    assert _strip_ansi("\x1b[38;2;128;128;128m[SKIP]\x1b[0m text") == "[SKIP] text"
+    assert _has_matched_frames(["[OK] clip.mp4 [Gemini-3.5 1280x720 0/8 frames (8 skip)]"]) is False
+    assert _has_matched_frames(["[OK] clip.mp4 [Gemini-3.5 1280x720 8/8 frames]"]) is True
+
+    cmd = build_video_command(
+        Path("/usr/bin/veo"),
+        tmp_path / "in.mp4",
+        tmp_path / "out.mp4",
+        {
+            "mark": "veo",
+            "threshold": 0.15,
+            "denoise": "ai",
+            "strength": 100,
+            "region": "br:auto",
+            "fallback_region": "br:10,10,48,48",
+            "snap": True,
+            "snap_threshold": 0.5,
+            "force": True,
+        },
+    )
+    assert "--mark" in cmd and "veo" in cmd
+    assert "--threshold" in cmd and "0.15" in cmd
+    assert "--denoise" in cmd and "ai" in cmd
+    assert "--region" in cmd and "br:auto" in cmd
+    assert "--fallback-region" in cmd
+    assert "--snap" in cmd and "--snap-threshold" in cmd
+    assert "--force" in cmd
+
+    # Verify auto_fallback rescues when primary skips and snap matches >0 frames
+    paths = _temp_paths(tmp_path)
+    spec = resolve_platform_asset("video")
+    vid_dir = paths.engines_dir / "video"
+    vid_dir.mkdir(parents=True, exist_ok=True)
+    fake_exe = vid_dir / spec.executable
+    fake_exe.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, sys\n"
+        "args = sys.argv[1:]\n"
+        "out = pathlib.Path(args[args.index('-o') + 1])\n"
+        "if '--snap' in args:\n"
+        "    out.write_bytes(b'cleaned-via-snap')\n"
+        "    print('[OK] in.mp4 [Gemini-3.5 1280x720 12/12 frames]')\n"
+        "    sys.exit(0)\n"
+        "print('\\x1b[38;2;255;255;0m[SKIP]\\x1b[0m no mark in auto')\n"
+        "sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    fake_exe.chmod(0o755)
+    (vid_dir / ".installed.json").write_text(
+        json.dumps({"version": spec.version, "archive_sha256": spec.sha256}),
+        encoding="utf-8",
+    )
+
+    in_vid = tmp_path / "video.mp4"
+    in_vid.write_bytes(b"\x00\x00\x00\x18ftypisomclip")
+    out_vid = tmp_path / "out_video.mp4"
+    logs: list[str] = []
+    res = run_engine(
+        "video",
+        in_vid,
+        out_vid,
+        {"auto_fallback": True},
+        paths=paths,
+        on_log=lambda _lvl, msg, _pct: logs.append(msg),
+    )
+    assert res.status == "completed"
+    assert out_vid.read_bytes() == b"cleaned-via-snap"
+    assert all("\x1b[" not in ln for ln in logs)
+
+    # Verify 0/N frames matched during fallback is rejected as skipped (no false positive)
+    fake_exe.write_text(
+        "#!/usr/bin/env python3\n"
+        "import pathlib, sys\n"
+        "args = sys.argv[1:]\n"
+        "out = pathlib.Path(args[args.index('-o') + 1])\n"
+        "if '--snap' in args or '--variant' in args:\n"
+        "    out.write_bytes(b'untouched')\n"
+        "    print('[OK] in.mp4 [Gemini-3.5 1280x720 0/8 frames (8 skip)]')\n"
+        "    sys.exit(0)\n"
+        "print('[SKIP] no mark')\n"
+        "sys.exit(1)\n",
+        encoding="utf-8",
+    )
+    out_noop = tmp_path / "out_noop.mp4"
+    res_skip = run_engine("video", in_vid, out_noop, {"auto_fallback": True}, paths=paths)
+    assert res_skip.status == "skipped"
+    assert not out_noop.exists()

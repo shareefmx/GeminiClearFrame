@@ -5,9 +5,17 @@
   const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp']);
   const VIDEO_EXTS = new Set(['.mp4', '.mov', '.mkv']);
 
+  const STATUS_LABELS = {
+    queued: 'Waiting',
+    running: 'Processing',
+    completed: 'Done',
+    failed: 'Failed',
+    skipped: 'Skipped',
+  };
+
   const state = {
     page: 'overview',
-    theme: 'light',
+    theme: 'dark',
     selectedFile: null,
     selectedMediaType: 'image',
     enhanceSourceJobId: null,
@@ -54,6 +62,49 @@
     return node;
   }
 
+  function svgIcon(paths, size = 18) {
+    const ns = 'http://www.w3.org/2000/svg';
+    const svg = document.createElementNS(ns, 'svg');
+    svg.setAttribute('viewBox', '0 0 24 24');
+    svg.setAttribute('width', String(size));
+    svg.setAttribute('height', String(size));
+    svg.setAttribute('fill', 'none');
+    svg.setAttribute('stroke', 'currentColor');
+    svg.setAttribute('stroke-width', '1.75');
+    svg.setAttribute('stroke-linecap', 'round');
+    svg.setAttribute('stroke-linejoin', 'round');
+    svg.setAttribute('aria-hidden', 'true');
+    svg.innerHTML = paths;
+    return svg;
+  }
+
+  const ICONS = {
+    image: '<rect width="18" height="18" x="3" y="3" rx="2"/><circle cx="9" cy="9" r="2"/><path d="m21 15-3.086-3.086a2 2 0 0 0-2.828 0L6 21"/>',
+    video: '<path d="m16 13 5.223 3.482a.5.5 0 0 0 .777-.416V7.87a.5.5 0 0 0-.752-.432L16 10.5"/><rect x="2" y="6" width="14" height="12" rx="2"/>',
+    inbox: '<polyline points="22 12 16 12 14 15 10 15 8 12 2 12"/><path d="M5.45 5.11 2 12v6a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-6l-3.45-6.89A2 2 0 0 0 16.76 4H7.24a2 2 0 0 0-1.79 1.11z"/>',
+    loader: '<path d="M21 12a9 9 0 1 1-6.219-8.56"/>',
+    alert: '<circle cx="12" cy="12" r="10"/><line x1="12" x2="12" y1="8" y2="12"/><line x1="12" x2="12.01" y1="16" y2="16"/>',
+    sliders: '<path d="m9 18-6-6 6-6"/><path d="m15 6 6 6-6 6"/>',
+    sun: '<circle cx="12" cy="12" r="4"/><path d="M12 2v2"/><path d="M12 20v2"/><path d="m4.93 4.93 1.41 1.41"/><path d="m17.66 17.66 1.41 1.41"/><path d="M2 12h2"/><path d="M20 12h2"/><path d="m6.34 17.66-1.41 1.41"/><path d="m19.07 4.93-1.41 1.41"/>',
+    moon: '<path d="M12 3a6 6 0 0 0 9 9 9 9 0 1 1-9-9Z"/>',
+  };
+
+  function formatStatus(status) {
+    return STATUS_LABELS[status] || (status ? status.charAt(0).toUpperCase() + status.slice(1) : '-');
+  }
+
+  function formatMediaType(mediaType) {
+    if (mediaType === 'image') return 'Image';
+    if (mediaType === 'video') return 'Video';
+    return mediaType || '-';
+  }
+
+  function formatSentence(text) {
+    if (!text) return '';
+    const s = String(text).toLowerCase();
+    return s.charAt(0).toUpperCase() + s.slice(1);
+  }
+
   function formatBytes(bytes) {
     if (!Number.isFinite(bytes)) return '-';
     if (bytes < 1024) return `${bytes} B`;
@@ -69,6 +120,15 @@
     } catch {
       return iso;
     }
+  }
+
+  function renderStateBox(container, kind, message, iconKey) {
+    container.innerHTML = '';
+    const box = el('div', { className: `state-box ${kind || ''}`.trim() }, [
+      svgIcon(ICONS[iconKey] || ICONS.inbox, 24),
+      el('p', { style: 'margin:0;', textContent: message }),
+    ]);
+    container.appendChild(box);
   }
 
   function showBanner(msg, kind) {
@@ -100,12 +160,12 @@
   }
 
   function initTheme() {
-    let saved = 'light';
+    let saved = 'dark';
     try {
       const raw = window.localStorage.getItem(THEME_KEY);
       if (raw === 'dark' || raw === 'light') saved = raw;
     } catch {
-      saved = 'light';
+      saved = 'dark';
     }
     applyTheme(saved);
   }
@@ -118,19 +178,35 @@
     } catch {
       // ignore
     }
-    $('theme-label').textContent = mode === 'dark' ? 'Light mode' : 'Dark mode';
+    $('theme-label').textContent = mode === 'dark' ? 'Light theme' : 'Dark theme';
+    const iconWrap = $('theme-icon-wrap');
+    iconWrap.innerHTML = '';
+    iconWrap.appendChild(svgIcon(mode === 'dark' ? ICONS.sun : ICONS.moon, 16));
   }
 
   const PAGE_TITLES = {
     overview: 'Overview',
     workspace: 'Workspace',
-    history: 'Queue & History',
+    history: 'Queue & history',
     settings: 'Settings',
     help: 'Help',
   };
 
+  function closeMobileSidebar() {
+    $('sidebar').classList.remove('open');
+    $('sidebar-backdrop').classList.remove('open');
+    $('sidebar-toggle').setAttribute('aria-expanded', 'false');
+  }
+
+  function toggleMobileSidebar() {
+    const isOpen = $('sidebar').classList.toggle('open');
+    $('sidebar-backdrop').classList.toggle('open', isOpen);
+    $('sidebar-toggle').setAttribute('aria-expanded', isOpen ? 'true' : 'false');
+  }
+
   function navigate(page) {
     state.page = page;
+    closeMobileSidebar();
     for (const btn of document.querySelectorAll('#sidebar-nav .nav-link')) {
       btn.classList.toggle('active', btn.dataset.page === page);
     }
@@ -139,6 +215,7 @@
     }
     $('topbar-title').textContent = PAGE_TITLES[page] || 'GeminiClearFrame';
     if (page === 'overview') refreshOverview();
+    if (page === 'workspace') refreshWorkspaceQueue();
     if (page === 'history') refreshHistory();
     if (page === 'settings') refreshSettings();
   }
@@ -157,23 +234,30 @@
 
       const pill = $('topbar-status-pill');
       pill.querySelector('.status-dot').className = `status-dot ${allReady ? 'ok' : 'warn'}`;
-      $('topbar-status-label').textContent = allReady ? 'Offline Ready' : 'Setup Needed';
+      $('topbar-status-label').textContent = allReady ? 'Offline ready' : 'Setup needed';
     } catch {
       $('sidebar-engine-dot').className = 'status-dot err';
       $('sidebar-engine-text').textContent = 'Backend offline';
     }
   }
 
+  function progressBarClass(status) {
+    if (status === 'completed') return 'progress-fill done';
+    if (status === 'failed') return 'progress-fill failed';
+    if (status === 'skipped') return 'progress-fill skipped';
+    return 'progress-fill';
+  }
+
   function renderJobTable(items, container, emptyMsg) {
     container.innerHTML = '';
     if (!items || items.length === 0) {
-      container.appendChild(el('div', { className: 'preview-empty', textContent: emptyMsg }));
+      renderStateBox(container, '', emptyMsg, 'inbox');
       return;
     }
 
     const tbody = el('tbody');
     for (const job of items) {
-      const actions = el('div', { style: 'display:flex;gap:6px;flex-wrap:wrap;' }, [
+      const actions = el('div', { style: 'display:flex;gap:8px;flex-wrap:wrap;' }, [
         el('button', {
           className: 'btn btn-ghost btn-sm',
           type: 'button',
@@ -209,21 +293,29 @@
       }
       actions.appendChild(
         el('button', {
-          className: 'btn btn-ghost btn-sm',
+          className: 'btn btn-danger btn-sm',
           type: 'button',
           textContent: 'Delete',
           onClick: () => askDelete(job.id, job.filename),
         })
       );
 
+      const statusCell = el('div', { style: 'display:flex;flex-direction:column;gap:6px;min-width:110px;' }, [
+        el('span', { className: `pill ${job.status}`, style: 'align-self:flex-start;', textContent: formatStatus(job.status) }),
+        el('div', { className: 'progress-track' }, el('div', {
+          className: progressBarClass(job.status),
+          style: `width: ${job.progress ?? 0}%;`,
+        })),
+      ]);
+
       const tr = el('tr', null, [
         el('td', null, [
           el('div', { style: 'font-weight:600;', textContent: job.filename }),
-          el('div', { className: 'muted', style: 'font-size:11.5px;', textContent: `${job.sha256.slice(0, 12)}...` }),
+          el('div', { className: 'muted', style: 'font-size:12px;', textContent: `${job.sha256.slice(0, 12)}...` }),
         ]),
-        el('td', { textContent: job.media_type.toUpperCase() }),
+        el('td', { textContent: formatMediaType(job.media_type) }),
         el('td', { textContent: formatBytes(job.size_bytes) }),
-        el('td', null, el('span', { className: `pill ${job.status}`, textContent: job.status })),
+        el('td', null, statusCell),
         el('td', { textContent: formatDate(job.created_at) }),
         el('td', null, actions),
       ]);
@@ -245,6 +337,8 @@
   }
 
   async function refreshOverview() {
+    const container = $('recent-jobs-container');
+    renderStateBox(container, '', 'Loading recent jobs...', 'loader');
     try {
       const data = await apiJson('/api/jobs?page=1&page_size=6');
       const s = data.stats || {};
@@ -254,15 +348,71 @@
       $('stat-failed').textContent = String(s.failed ?? 0);
       renderJobTable(
         data.items,
-        $('recent-jobs-container'),
+        container,
         'No jobs processed yet. Drop an image or video above to begin.'
       );
     } catch (err) {
+      renderStateBox(container, 'error', err.message, 'alert');
       showBanner(err.message, 'error');
     }
   }
 
+  async function refreshWorkspaceQueue() {
+    const container = $('ws-queue-container');
+    if (!container) return;
+    try {
+      const data = await apiJson('/api/jobs?page=1&page_size=6');
+      container.innerHTML = '';
+      if (!data.items || data.items.length === 0) {
+        renderStateBox(container, '', 'Queue is empty. Upload an image or video above.', 'inbox');
+        return;
+      }
+      const list = el('div', { className: 'queue-list' });
+      for (const job of data.items) {
+        const isActive = job.id === state.activeJobId;
+        const icon = svgIcon(job.media_type === 'video' ? ICONS.video : ICONS.image, 18);
+        icon.setAttribute('class', 'queue-item-icon');
+        const item = el('div', {
+          className: `queue-item ${isActive ? 'active' : ''}`.trim(),
+          tabIndex: '0',
+          role: 'button',
+          onClick: () => openJobInWorkspace(job.id, false),
+          onKeydown: (e) => {
+            if (e.key === 'Enter' || e.key === ' ') {
+              e.preventDefault();
+              openJobInWorkspace(job.id, false);
+            }
+          },
+        }, [
+          el('div', { className: 'queue-item-top' }, [
+            el('div', { className: 'queue-item-info' }, [
+              icon,
+              el('div', { style: 'min-width:0;' }, [
+                el('div', { className: 'queue-item-name', textContent: job.filename }),
+                el('div', { className: 'queue-item-meta', textContent: `${formatMediaType(job.media_type)} · ${formatBytes(job.size_bytes)}` }),
+              ]),
+            ]),
+            el('div', { className: 'queue-item-right' }, [
+              el('span', { className: 'muted', style: 'font-size:12px;', textContent: `${job.progress ?? 0}%` }),
+              el('span', { className: `pill ${job.status}`, textContent: formatStatus(job.status) }),
+            ]),
+          ]),
+          el('div', { className: 'progress-track' }, el('div', {
+            className: progressBarClass(job.status),
+            style: `width: ${job.progress ?? 0}%;`,
+          })),
+        ]);
+        list.appendChild(item);
+      }
+      container.appendChild(list);
+    } catch (err) {
+      renderStateBox(container, 'error', err.message, 'alert');
+    }
+  }
+
   async function refreshHistory() {
+    const wrap = $('history-table-wrap');
+    renderStateBox(wrap, '', 'Loading job history...', 'loader');
     const search = encodeURIComponent($('hist-search').value.trim());
     const status = encodeURIComponent($('hist-status').value);
     const mediaType = encodeURIComponent($('hist-type').value);
@@ -273,7 +423,7 @@
       state.historyTotal = data.total;
       renderJobTable(
         data.items,
-        $('history-table-wrap'),
+        wrap,
         'No jobs match the current search or filter.'
       );
       const totalPages = Math.max(1, Math.ceil(data.total / state.historyPageSize));
@@ -281,6 +431,7 @@
       $('hist-prev').disabled = state.historyPage <= 1;
       $('hist-next').disabled = state.historyPage >= totalPages;
     } catch (err) {
+      renderStateBox(wrap, 'error', err.message, 'alert');
       showBanner(err.message, 'error');
     }
   }
@@ -305,21 +456,25 @@
     }
     $('ws-edit-panel').open = mode === 'edit' || mode === 'watermark_and_edit';
     $('ws-advanced').classList.toggle('hidden', mode === 'edit');
-    updateSubmitLabel();
+    updateWorkspacePrimaryButtons();
   }
 
-  function updateSubmitLabel() {
-    const btn = $('ws-submit-btn');
+  function updateWorkspacePrimaryButtons() {
+    const submitBtn = $('ws-submit-btn');
+    const canSubmit = Boolean(state.selectedFile || state.enhanceSourceJobId);
+    const hasDownloadFocus = Boolean(state.activeJob && state.activeJob.has_output && !canSubmit);
+
     if (state.enhanceSourceJobId) {
-      btn.textContent = 'Apply Output Resolution';
-      btn.disabled = false;
+      submitBtn.textContent = 'Apply output resolution';
+      submitBtn.disabled = false;
     } else if (state.jobMode === 'edit') {
-      btn.textContent = 'Apply Output Resolution';
-      btn.disabled = !state.selectedFile;
+      submitBtn.textContent = 'Apply output resolution';
+      submitBtn.disabled = !state.selectedFile;
     } else {
-      btn.textContent = 'Start Processing';
-      btn.disabled = !state.selectedFile;
+      submitBtn.textContent = 'Start processing';
+      submitBtn.disabled = !state.selectedFile;
     }
+    submitBtn.className = hasDownloadFocus ? 'btn btn-ghost' : 'btn btn-primary';
   }
 
   function setEditResolution(res) {
@@ -340,9 +495,9 @@
     state.enhanceSourceJobId = null;
     state.selectedMediaType = detected;
     $('ws-selected-name').textContent = file.name;
-    $('ws-selected-meta').textContent = `${detected.toUpperCase()} · ${formatBytes(file.size)}`;
+    $('ws-selected-meta').textContent = `${formatMediaType(detected)} · ${formatBytes(file.size)}`;
     syncEditMediaUI(detected);
-    updateSubmitLabel();
+    updateWorkspacePrimaryButtons();
     navigate('workspace');
   }
 
@@ -359,6 +514,27 @@
     return {
       resolution: state.editResolution,
     };
+  }
+
+  function applyVideoPreset(preset) {
+    $('opt-vid-mark').value = 'auto';
+    $('opt-vid-variant').value = 'auto';
+    $('opt-vid-legacy').checked = false;
+    $('opt-vid-snap').checked = false;
+    $('opt-vid-region').value = '';
+    if (preset === 'diamond') {
+      $('opt-vid-mark').value = 'diamond';
+    } else if (preset === '720p-1' || preset === '720p-2') {
+      $('opt-vid-variant').value = preset;
+    } else if (preset === 'veo') {
+      $('opt-vid-mark').value = 'veo';
+    } else if (preset === 'legacy') {
+      $('opt-vid-legacy').checked = true;
+    } else if (preset === 'snap') {
+      $('opt-vid-region').value = 'br:auto';
+      $('opt-vid-snap').checked = true;
+      if (!$('opt-vid-threshold').value) $('opt-vid-threshold').value = '0.15';
+    }
   }
 
   function gatherWorkspaceOptions() {
@@ -378,14 +554,21 @@
       };
     }
     const alphaRaw = $('opt-vid-alpha').value.trim();
+    const threshRaw = $('opt-vid-threshold').value.trim();
+    const isSnap = $('opt-vid-snap').checked;
     return {
       mode: state.jobMode,
+      mark: $('opt-vid-mark').value,
       legacy: $('opt-vid-legacy').checked,
       ml: $('opt-vid-ml').checked,
       cpu: $('opt-vid-cpu').checked,
       sigma: Number($('opt-vid-sigma').value || 50),
+      threshold: threshRaw ? Number(threshRaw) : null,
       variant: $('opt-vid-variant').value,
       region: $('opt-vid-region').value.trim(),
+      snap: isSnap,
+      snap_threshold: isSnap ? 0.5 : null,
+      auto_fallback: $('opt-vid-autofallback').checked,
       veo_alpha: alphaRaw ? Number(alphaRaw) : null,
       edit,
       metadata,
@@ -397,7 +580,7 @@
     const btn = $('ws-submit-btn');
     if (state.enhanceSourceJobId) {
       btn.disabled = true;
-      btn.textContent = 'Enhancing...';
+      btn.textContent = 'Scaling...';
       try {
         const job = await apiJson(
           `/api/jobs/${encodeURIComponent(state.enhanceSourceJobId)}/enhance`,
@@ -412,10 +595,10 @@
           }
         );
         state.enhanceSourceJobId = null;
-        updateSubmitLabel();
+        updateWorkspacePrimaryButtons();
         await openJobInWorkspace(job.id, true);
       } catch (err) {
-        updateSubmitLabel();
+        updateWorkspacePrimaryButtons();
         showBanner(err.message, 'error');
       }
       return;
@@ -429,10 +612,13 @@
       form.append('file', state.selectedFile);
       form.append('options', JSON.stringify(gatherWorkspaceOptions()));
       const job = await apiJson('/api/jobs', { method: 'POST', body: form });
-      updateSubmitLabel();
+      state.selectedFile = null;
+      $('ws-selected-name').textContent = 'Drop an image or video here, or click to select';
+      $('ws-selected-meta').textContent = 'JPG, PNG, WebP, BMP (max 100 MB) · MP4, MOV, MKV (max 2 GB)';
+      updateWorkspacePrimaryButtons();
       await openJobInWorkspace(job.id, true);
     } catch (err) {
-      updateSubmitLabel();
+      updateWorkspacePrimaryButtons();
       showBanner(err.message, 'error');
     }
   }
@@ -449,6 +635,7 @@
     navigate('workspace');
     $('ws-open-log-btn').classList.remove('hidden');
     await loadAndRenderJob(jobId);
+    refreshWorkspaceQueue();
     if (showLog) openLogModal(jobId);
   }
 
@@ -458,6 +645,7 @@
       const job = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
       state.activeJob = job;
       renderWorkspaceJob(job);
+      updateWorkspacePrimaryButtons();
       loadJobInfo(jobId);
       loadJobMetadata(jobId);
       if (job.status === 'queued' || job.status === 'running') {
@@ -465,6 +653,8 @@
           const fresh = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
           state.activeJob = fresh;
           renderWorkspaceJob(fresh);
+          updateWorkspacePrimaryButtons();
+          refreshWorkspaceQueue();
           if (['completed', 'skipped', 'failed'].includes(fresh.status)) {
             stopWorkspacePoll();
             loadJobInfo(jobId);
@@ -474,13 +664,14 @@
         }, 900);
       }
     } catch (err) {
+      renderStateBox($('ws-preview-body'), 'error', err.message, 'alert');
       showBanner(err.message, 'error');
     }
   }
 
   function renderWorkspaceJob(job) {
     const pill = $('ws-status-pill');
-    pill.textContent = `${job.status} (${job.progress}%)`;
+    pill.textContent = `${formatStatus(job.status)} (${job.progress}%)`;
     pill.className = `pill ${job.status}`;
     $('ws-preview-sub').textContent = `${job.filename} · ${formatBytes(job.size_bytes)}`;
 
@@ -497,9 +688,11 @@
           className: 'compare-overlay',
           style: `clip-path: inset(0 ${100 - state.sliderPct}% 0 0);`,
         }, el('img', { src: inUrl, alt: 'Original image' }));
-        const divider = el('div', { className: 'compare-divider', style: `left: ${state.sliderPct}%;` });
+        const divider = el('div', { className: 'compare-divider', style: `left: ${state.sliderPct}%;` }, [
+          el('div', { className: 'compare-handle' }, svgIcon(ICONS.sliders, 16)),
+        ]);
         const stage = el('div', { className: 'compare-stage' }, [
-          el('img', { src: outUrl, alt: 'Cleaned output image' }),
+          el('img', { src: outUrl, alt: 'Processed output image' }),
           overlay,
           divider,
         ]);
@@ -518,8 +711,8 @@
         });
         previewBody.appendChild(stage);
         previewBody.appendChild(el('div', { className: 'compare-labels' }, [
-          el('span', { textContent: 'Before (Original)' }),
-          el('span', { textContent: 'After (Cleaned)' }),
+          el('span', { textContent: 'Before (original)' }),
+          el('span', { textContent: 'After (output)' }),
         ]));
         previewBody.appendChild(range);
       } else {
@@ -527,20 +720,22 @@
         previewBody.appendChild(stage);
         previewBody.appendChild(el('p', {
           className: 'muted',
-          style: 'margin:8px 0 0;',
-          textContent: job.status === 'skipped' ? 'No visible watermark detected; original preview shown.' : 'Processing preview...',
+          style: 'margin:12px 0 0;',
+          textContent: job.status === 'skipped'
+            ? 'No visible watermark detected; original preview shown.'
+            : (job.status === 'failed' ? 'Processing failed. Inspect the live log for details.' : 'Processing preview...'),
         }));
       }
     } else {
       const grid = el('div', { className: 'video-compare-grid' }, [
         el('div', null, [
-          el('div', { className: 'muted', style: 'font-size:12px;margin-bottom:4px;', textContent: 'Original Input' }),
+          el('div', { className: 'muted', style: 'font-size:13px;margin-bottom:8px;', textContent: 'Original input' }),
           el('video', { controls: 'true', src: inUrl }),
         ]),
       ]);
       if (job.has_output) {
         grid.appendChild(el('div', null, [
-          el('div', { className: 'muted', style: 'font-size:12px;margin-bottom:4px;', textContent: 'Processed Output (Audio Kept)' }),
+          el('div', { className: 'muted', style: 'font-size:13px;margin-bottom:8px;', textContent: 'Processed output (audio kept)' }),
           el('video', { controls: 'true', src: outUrl }),
         ]));
       }
@@ -558,8 +753,8 @@
       el('dt', { textContent: 'SHA-256' }),
       el('dd', { textContent: job.sha256 }),
       el('dt', { textContent: 'Status' }),
-      el('dd', { textContent: `${job.status} (${job.progress}%)` }),
-      el('dt', { textContent: 'Exit Code' }),
+      el('dd', { textContent: `${formatStatus(job.status)} (${job.progress}%)` }),
+      el('dt', { textContent: 'Exit code' }),
       el('dd', { textContent: job.exit_code === null || job.exit_code === undefined ? '-' : String(job.exit_code) }),
       el('dt', { textContent: 'EXIF / XMP' }),
       el('dd', { textContent: job.metadata_preserved ? 'Preserved from source' : 'Kept where supported by format' }),
@@ -568,31 +763,33 @@
     if (job.error_message) {
       details.appendChild(el('div', {
         className: 'notice-box',
-        style: 'margin-top:12px;color:var(--warning);',
+        style: 'margin-top:12px;color:var(--warning);border-color:var(--warning);',
         textContent: job.error_message,
       }));
     }
 
+    const canSubmit = Boolean(state.selectedFile || state.enhanceSourceJobId);
+    const dlIsPrimary = job.has_output && !canSubmit;
     const btns = el('div', { className: 'stack-actions' });
     if (job.has_output) {
       btns.appendChild(el('a', {
-        className: 'btn btn-primary',
+        className: dlIsPrimary ? 'btn btn-primary' : 'btn btn-ghost',
         href: `/api/jobs/${encodeURIComponent(job.id)}/output?download=1`,
-        textContent: 'Download Clean File',
+        textContent: 'Download clean file',
       }));
     }
     if (['completed', 'skipped'].includes(job.status)) {
       btns.appendChild(el('button', {
         className: 'btn btn-ghost',
         type: 'button',
-        textContent: 'Change Resolution (480p–2160p)',
+        textContent: 'Change resolution (480p–2160p)',
         onClick: () => startEnhanceFromJob(job),
       }));
     }
     btns.appendChild(el('button', {
       className: 'btn btn-ghost',
       type: 'button',
-      textContent: 'Live Log',
+      textContent: 'Live log',
       onClick: () => openLogModal(job.id),
     }));
     if (job.status === 'failed' || job.status === 'skipped') {
@@ -604,7 +801,7 @@
       }));
     }
     details.appendChild(btns);
-    details.appendChild(el('div', { id: 'ws-media-info', className: 'hidden', style: 'margin-top:12px;' }));
+    details.appendChild(el('div', { id: 'ws-media-info', className: 'hidden', style: 'margin-top:16px;' }));
     details.appendChild(el('div', {
       className: 'notice-box',
       textContent: 'Invisible watermarks remain. Source files are never modified.',
@@ -617,10 +814,11 @@
     state.enhanceUseOutput = Boolean(job.has_output);
     state.selectedMediaType = job.media_type;
     $('ws-selected-name').textContent = `Scaling: ${job.filename}`;
-    $('ws-selected-meta').textContent = `${job.media_type.toUpperCase()} · ${job.has_output ? 'Using cleaned output' : 'Using original input'}`;
+    $('ws-selected-meta').textContent = `${formatMediaType(job.media_type)} · ${job.has_output ? 'Using cleaned output' : 'Using original input'}`;
     syncEditMediaUI(job.media_type);
     setJobMode('edit');
     if (state.editResolution === 'original') setEditResolution('1080p');
+    updateWorkspacePrimaryButtons();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }
 
@@ -643,11 +841,11 @@
       box.classList.remove('hidden');
       box.innerHTML = '';
       const dl = el('dl', { className: 'kv-list' }, [
-        el('dt', { textContent: 'Input Media' }),
+        el('dt', { textContent: 'Input media' }),
         el('dd', { textContent: inTxt }),
       ]);
       if (outTxt !== '-') {
-        dl.appendChild(el('dt', { textContent: 'Output Media' }));
+        dl.appendChild(el('dt', { textContent: 'Output media' }));
         dl.appendChild(el('dd', { textContent: outTxt }));
       }
       box.appendChild(dl);
@@ -662,7 +860,7 @@
       const data = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}/metadata`);
       host.classList.remove('hidden');
       host.innerHTML = '';
-      host.appendChild(el('h3', { className: 'card-title', style: 'font-size:14px;margin-bottom:8px;', textContent: 'Embedded Metadata' }));
+      host.appendChild(el('h3', { className: 'card-title', style: 'font-size:14px;margin-bottom:8px;', textContent: 'Embedded metadata' }));
 
       const tags = (data.output_metadata && Object.keys(data.output_metadata).length > 0)
         ? data.output_metadata
@@ -671,7 +869,7 @@
       if (entries.length === 0) {
         host.appendChild(el('p', {
           className: 'muted',
-          style: 'font-size:12.5px;margin:0 0 10px;',
+          style: 'font-size:13px;margin:0 0 12px;',
           textContent: data.exiftool_available ? 'No EXIF/XMP tags detected yet.' : 'Install ExifTool to inspect or edit detailed EXIF/XMP tags.',
         }));
       } else {
@@ -685,19 +883,19 @@
 
       if (state.activeJob && state.activeJob.has_output && data.exiftool_available) {
         const titleIn = el('input', { type: 'text', placeholder: 'Title', value: String(tags['XMP:Title'] || tags['ItemList:Title'] || '') });
-        const authorIn = el('input', { type: 'text', placeholder: 'Author / Artist', value: String(tags['EXIF:Artist'] || tags['XMP:Creator'] || tags['ItemList:Author'] || '') });
+        const authorIn = el('input', { type: 'text', placeholder: 'Author / artist', value: String(tags['EXIF:Artist'] || tags['XMP:Creator'] || tags['ItemList:Author'] || '') });
         const copyIn = el('input', { type: 'text', placeholder: 'Copyright', value: String(tags['EXIF:Copyright'] || tags['XMP:Rights'] || tags['ItemList:Copyright'] || '') });
         const commentIn = el('input', { type: 'text', placeholder: 'Comment', value: String(tags['EXIF:UserComment'] || tags['XMP:Description'] || tags['ItemList:Comment'] || '') });
 
         const formWrap = el('div', { className: 'opts-group' }, [
           el('div', { className: 'field' }, [el('span', { textContent: 'Title' }), titleIn]),
-          el('div', { className: 'field' }, [el('span', { textContent: 'Author / Artist' }), authorIn]),
+          el('div', { className: 'field' }, [el('span', { textContent: 'Author / artist' }), authorIn]),
           el('div', { className: 'field' }, [el('span', { textContent: 'Copyright' }), copyIn]),
           el('div', { className: 'field' }, [el('span', { textContent: 'Comment' }), commentIn]),
           el('button', {
             className: 'btn btn-ghost btn-sm',
             type: 'button',
-            textContent: 'Update Output Metadata',
+            textContent: 'Update output metadata',
             onClick: async () => {
               try {
                 await apiJson(`/api/jobs/${encodeURIComponent(jobId)}/metadata`, {
@@ -730,6 +928,7 @@
       await apiJson(`/api/jobs/${encodeURIComponent(jobId)}/retry`, { method: 'POST' });
       showBanner('Job queued for retry.', 'success');
       if (state.page === 'history') refreshHistory();
+      if (state.page === 'workspace') refreshWorkspaceQueue();
       if (state.activeJobId === jobId) loadAndRenderJob(jobId);
       openLogModal(jobId);
     } catch (err) {
@@ -751,14 +950,16 @@
       await apiJson(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' });
       if (state.activeJobId === id) {
         state.activeJobId = null;
-        $('ws-preview-body').innerHTML = '<p>No active job selected.</p>';
-        $('ws-preview-body').className = 'preview-empty';
-        $('ws-details-body').innerHTML = '<p>Select or upload a file to inspect output.</p>';
-        $('ws-details-body').className = 'details-empty';
+        state.activeJob = null;
+        renderStateBox($('ws-preview-body'), '', 'No active job selected. Choose a file above or pick one from the queue.', 'image');
+        renderStateBox($('ws-details-body'), '', 'Output details and download controls will appear once a job is queued.', 'inbox');
         $('ws-metadata-body').classList.add('hidden');
+        $('ws-status-pill').className = 'pill hidden';
+        updateWorkspacePrimaryButtons();
       }
       showBanner('Job record deleted.', 'success');
       refreshOverview();
+      refreshWorkspaceQueue();
       refreshHistory();
     } catch (err) {
       showBanner(err.message, 'error');
@@ -779,7 +980,7 @@
     const ts = ev.created_at ? new Date(ev.created_at).toLocaleTimeString() : '';
     const line = el('div', {
       className: `log-line ${ev.level || 'info'}`,
-      textContent: `[${ts}] [${String(ev.level || 'info').toUpperCase()}] ${ev.message}`,
+      textContent: `[${ts}] [${formatSentence(ev.level || 'info')}] ${ev.message}`,
     });
     term.appendChild(line);
     term.scrollTop = term.scrollHeight;
@@ -793,7 +994,7 @@
     state.logEvents = [];
     $('log-terminal').innerHTML = '';
     $('log-progress-bar').style.width = '0%';
-    $('log-modal-title').textContent = `Live Job Log · ${jobId.slice(0, 8)}`;
+    $('log-modal-title').textContent = `Live job log · ${jobId.slice(0, 8)}`;
     $('log-modal').classList.remove('hidden');
 
     const connect = () => {
@@ -808,10 +1009,11 @@
       });
       es.addEventListener('done', (evt) => {
         const done = JSON.parse(evt.data);
-        $('log-modal-sub').textContent = `Finished (${done.status})`;
+        $('log-modal-sub').textContent = `Finished (${formatStatus(done.status)})`;
         es.close();
         if (state.activeJobId === jobId) loadAndRenderJob(jobId);
         refreshOverview();
+        refreshWorkspaceQueue();
       });
       es.onerror = () => {
         es.close();
@@ -836,7 +1038,6 @@
       $('set-vid-cpu').checked = Boolean(vid.cpu);
       $('set-vid-ml').checked = Boolean(vid.ml);
 
-      // Mirror defaults into Workspace inputs if no file is loaded yet
       if (!state.selectedFile) {
         $('opt-img-denoise').value = img.denoise || 'off';
         $('opt-img-sigma').value = String(img.sigma ?? 50);
@@ -850,30 +1051,30 @@
 
       const dl = $('settings-storage-info');
       dl.innerHTML = '';
-      dl.appendChild(el('dt', { textContent: 'Data Folder' }));
+      dl.appendChild(el('dt', { textContent: 'Data folder' }));
       dl.appendChild(el('dd', { textContent: data.data_dir }));
-      dl.appendChild(el('dt', { textContent: 'Outputs Folder' }));
+      dl.appendChild(el('dt', { textContent: 'Outputs folder' }));
       dl.appendChild(el('dd', { textContent: data.jobs_dir }));
 
       const engDiv = $('settings-engines-list');
       engDiv.innerHTML = '';
       for (const [k, info] of Object.entries(data.engines || {})) {
         engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
-          el('strong', { textContent: `${k.toUpperCase()} Engine: ` }),
+          el('strong', { textContent: `${formatSentence(k)} engine: ` }),
           document.createTextNode(`${info.version || '-'} (${info.installed ? 'Installed' : 'Missing'}) · ${info.platform}`),
         ]));
       }
       const mt = data.media_tools || {};
       if (mt.pillow) {
         engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
-          el('strong', { textContent: 'Pillow (Image Editor): ' }),
+          el('strong', { textContent: 'Pillow (image scaling): ' }),
           document.createTextNode(`v${mt.pillow.version} (Ready)`),
         ]));
       }
       if (mt.ffmpeg) {
         engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
-          el('strong', { textContent: 'FFmpeg (Video Editor): ' }),
-          document.createTextNode(mt.ffmpeg.available ? 'Available' : 'Missing (install ffmpeg for video edit/upscale)'),
+          el('strong', { textContent: 'FFmpeg (video scaling): ' }),
+          document.createTextNode(mt.ffmpeg.available ? 'Available' : 'Missing (install ffmpeg for video scaling)'),
         ]));
       }
     } catch (err) {
@@ -920,7 +1121,7 @@
       showBanner(err.message, 'error');
     } finally {
       btn.disabled = false;
-      btn.textContent = 'Verify / Reinstall Engines';
+      btn.textContent = 'Verify / reinstall engines';
     }
   }
 
@@ -954,11 +1155,14 @@
     for (const btn of document.querySelectorAll('#sidebar-nav .nav-link')) {
       btn.addEventListener('click', () => navigate(btn.dataset.page));
     }
+    $('sidebar-toggle').addEventListener('click', toggleMobileSidebar);
+    $('sidebar-backdrop').addEventListener('click', closeMobileSidebar);
     $('theme-toggle').addEventListener('click', () => {
       applyTheme(state.theme === 'dark' ? 'light' : 'dark');
     });
     $('new-job-btn').addEventListener('click', () => navigate('workspace'));
     $('view-all-jobs-btn').addEventListener('click', () => navigate('history'));
+    $('ws-refresh-queue-btn').addEventListener('click', refreshWorkspaceQueue);
 
     wireDropzone($('overview-dropzone'), $('overview-file-input'));
     wireDropzone($('ws-dropzone'), $('ws-file-input'));
@@ -974,7 +1178,9 @@
     for (const btn of document.querySelectorAll('#opt-edit-res-group .seg-pill')) {
       btn.addEventListener('click', () => setEditResolution(btn.dataset.res));
     }
+    $('opt-vid-preset').addEventListener('change', (e) => applyVideoPreset(e.target.value));
     syncEditMediaUI('image');
+    updateWorkspacePrimaryButtons();
 
     $('hist-search').addEventListener('input', () => { state.historyPage = 1; refreshHistory(); });
     $('hist-status').addEventListener('change', () => { state.historyPage = 1; refreshHistory(); });
@@ -988,7 +1194,7 @@
 
     $('close-log-btn').addEventListener('click', closeLogModal);
     $('copy-log-btn').addEventListener('click', async () => {
-      const txt = state.logEvents.map((e) => `[${e.level}] ${e.message}`).join('\n');
+      const txt = state.logEvents.map((e) => `[${formatSentence(e.level)}] ${e.message}`).join('\n');
       if (navigator.clipboard) await navigator.clipboard.writeText(txt);
     });
 
