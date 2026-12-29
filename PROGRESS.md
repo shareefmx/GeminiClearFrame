@@ -2,27 +2,26 @@
 
 ## Overall status
 
-- **Current phase:** Phase 4 — SSE log and Inspect page (shipping PR)
-- **Overall completion:** 60%
+- **Current phase:** Phase 5 — History, reports, and remaining pages (shipping PR)
+- **Overall completion:** 75%
 - **Last updated:** 2026-12-29
 
 ## Completed
 
-- **Phase 1–3 (merged to `main`):** FastAPI scaffold, SQLite/Alembic schema, `/api/health`, upload validation & safe storage, C2PA reader & verification, ExifTool + PNG chunk parser, `ffprobe` video reader, read-only visible Gemini/Veo watermark detector, and pure verdict engine.
-- **Phase 4:**
-  - `backend/app/services/pipeline.py`: Background inspection pipeline persisting real step events (`upload`, `pipeline`, `c2pa_read`, `c2pa_validation`, `metadata_read`, `video_container`, `watermark_detection`, `verdict`, `completed`).
-  - `backend/app/api/jobs.py`: `GET /api/jobs/{id}/events` SSE stream with `since_seq` / `Last-Event-ID` replay, plus full `c2pa`, `metadata`, and `watermark` box payloads on `GET /api/jobs/{id}`.
-  - `frontend/src/lib/sse.ts`: Auto-reconnecting EventSource client resuming from last `seq` with Zod validation.
-  - `frontend/src/components/LogTerminal.tsx`, `Preview.tsx`, `EvidenceList.tsx`, and `frontend/src/pages/InspectPage.tsx`: 3-column Inspect view with live terminal, watermark highlight bounding box toggle, and signed vs. unsigned evidence badges.
-  - Tests: `test_pipeline_sse.py` (23/23 backend tests passing) and `LogTerminal.test.tsx` + `InspectPage.test.tsx` (6/6 frontend tests passing).
+- **Phase 1–4 (merged to `main`):** FastAPI scaffold, SQLite/Alembic schema, `/api/health`, upload validation & safe storage, C2PA/ExifTool/ffprobe/PNG/watermark readers, pure verdict engine, async pipeline, SSE streaming (`LogTerminal`), and 3-column `InspectPage`.
+- **Phase 5:**
+  - `backend/app/api/history.py`: `GET /api/history` with search (filename/SHA-256), verdict filter, date range, sorting, pagination, real SQLite verdict statistics, and recent activity feed.
+  - `backend/app/api/jobs.py`: `GET /api/jobs/{id}/report` JSON report export and `DELETE /api/jobs/{id}` removing files and cascading DB records.
+  - `frontend/src/components/DataTable.tsx`: TanStack Table wrapper with manual server sorting.
+  - `frontend/src/pages/OverviewPage.tsx`, `HistoryPage.tsx`, `SettingsPage.tsx`, `RepoNotesPage.tsx`, `HelpPage.tsx`, and `InspectPage.tsx` JSON report download button.
+  - Tests: `test_history_reports.py` (24/24 backend tests passing) and `HistoryPage.test.tsx` (7/7 frontend tests passing).
 
 ## In progress
 
-- Verifying Phase 4 PR on GitHub Actions (`feat/phase-4-sse-inspect`).
+- Verifying Phase 5 PR on GitHub Actions (`feat/phase-5-history-reports`).
 
 ## Next
 
-- Phase 5: History search/filter/sort/pagination, JSON report export, DELETE `/api/jobs/{id}`, Overview live stats, Repo Notes, Settings, and Help pages.
 - Phase 6: Verified privacy cleanup (`409` on C2PA, explicit allowlist, re-read verification, before/after tag diff, download).
 - Phase 7: Playwright E2E tests, Dockerfiles & `docker-compose.yml`, full CI/CD workflows & security scans, and comprehensive `README.md`.
 
@@ -33,19 +32,19 @@
 | Frontend lint | Passed | `npm run lint` (0 errors) |
 | TypeScript | Passed | `npm run typecheck` (0 errors) |
 | Backend lint | Passed | `ruff check app tests` (0 errors) |
-| Backend tests | Passed | `pytest -v` (23 passed) |
-| Frontend tests | Passed | `vitest run` (6 passed) |
-| Integration tests | Passed | `test_pipeline_sse.py` + `test_upload_storage.py` |
+| Backend tests | Passed | `pytest -v` (24 passed) |
+| Frontend tests | Passed | `vitest run` (7 passed) |
+| Integration tests | Passed | `test_history_reports.py`, `test_pipeline_sse.py`, `test_upload_storage.py` |
 | E2E tests | Pending | Phase 7 |
 | Docker build | Pending | Phase 7 |
-| GitHub Actions | Pending | PR #2, #3, #4 merged; Phase 4 PR opening |
+| GitHub Actions | Pending | PR #2–#5 merged; Phase 5 PR opening |
 
 ## GitHub
 
-- **Branch:** `feat/phase-4-sse-inspect`
+- **Branch:** `feat/phase-5-history-reports`
 - **Latest commit:** Pending commit
 - **Pull request:** Pending
-- **Merge status:** PR #2, #3, #4 merged
+- **Merge status:** PR #2, #3, #4, #5 merged
 
 ## Deployment
 
