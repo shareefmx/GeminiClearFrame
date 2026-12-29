@@ -5,7 +5,7 @@ from typing import Any
 
 import c2pa
 
-from app.models.schemas import EvidenceItem
+from app.models.schemas import EvidenceItem, EvidenceStrength
 
 _AI_GEN_SOURCE_TYPES = (
     "trainedalgorithmicmedia",
@@ -141,7 +141,7 @@ def read_c2pa(path: Path) -> C2paAnalysis:
             first_cg.get("name", str(first_cg)) if isinstance(first_cg, dict) else str(first_cg)
         )
 
-    strength = "signed" if manifest_valid else "unsigned"
+    strength: EvidenceStrength = "signed" if manifest_valid else "unsigned"
     evidence: list[EvidenceItem] = []
 
     if not manifest_valid:

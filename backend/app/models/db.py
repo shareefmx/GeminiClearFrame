@@ -1,7 +1,18 @@
 from collections.abc import Generator
 from datetime import UTC, datetime
 
-from sqlalchemy import DateTime, ForeignKey, Index, Integer, String, Text, create_engine, event
+from sqlalchemy import (
+    DateTime,
+    ForeignKey,
+    Index,
+    Integer,
+    String,
+    Text,
+    create_engine,
+    event,
+    inspect,
+    text,
+)
 from sqlalchemy.engine import Engine
 from sqlalchemy.orm import (
     DeclarativeBase,
@@ -23,26 +34,50 @@ class Base(DeclarativeBase):
     pass
 
 
+class Batch(Base):
+    __tablename__ = "batches"
+
+    id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    name: Mapped[str] = mapped_column(String(255), nullable=False)
+    status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued", index=True)
+    total_files: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    completed_files: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    failed_files: Mapped[int] = mapped_column(Integer, nullable=False, default=0)
+    created_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), nullable=False, default=utc_now, index=True
+    )
+
+    jobs: Mapped[list["Job"]] = relationship(back_populates="batch")
+
+
 class Job(Base):
     __tablename__ = "jobs"
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True)
+    batch_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("batches.id", ondelete="SET NULL"), nullable=True, index=True
+    )
     filename: Mapped[str] = mapped_column(String(255), nullable=False)
     mime: Mapped[str] = mapped_column(String(128), nullable=False)
     size: Mapped[int] = mapped_column(Integer, nullable=False)
     sha256: Mapped[str] = mapped_column(String(64), nullable=False, index=True)
     status: Mapped[str] = mapped_column(String(32), nullable=False, default="queued", index=True)
+    operation: Mapped[str] = mapped_column(String(64), nullable=False, default="inspect")
     verdict: Mapped[str | None] = mapped_column(String(64), nullable=True, index=True)
+    duration_ms: Mapped[int | None] = mapped_column(Integer, nullable=True)
     storage_key: Mapped[str | None] = mapped_column(String(255), nullable=True)
     explanation: Mapped[str | None] = mapped_column(Text, nullable=True)
     metadata_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    technical_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     c2pa_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     watermark_json: Mapped[str | None] = mapped_column(Text, nullable=True)
+    frames_json: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_message: Mapped[str | None] = mapped_column(Text, nullable=True)
     created_at: Mapped[datetime] = mapped_column(
         DateTime(timezone=True), nullable=False, default=utc_now, index=True
     )
 
+    batch: Mapped[Batch | None] = relationship(back_populates="jobs")
     evidence_items: Mapped[list["Evidence"]] = relationship(
         back_populates="job",
         cascade="all, delete-orphan",
@@ -156,7 +191,25 @@ def init_db(settings: Settings | None = None) -> None:
     resolved.data_dir.mkdir(parents=True, exist_ok=True)
     resolved.uploads_dir.mkdir(parents=True, exist_ok=True)
     resolved.outputs_dir.mkdir(parents=True, exist_ok=True)
-    Base.metadata.create_all(bind=get_engine(resolved))
+    resolved.frames_dir.mkdir(parents=True, exist_ok=True)
+    engine = get_engine(resolved)
+    Base.metadata.create_all(bind=engine)
+
+    # Non-destructive additive column upgrade for pre-existing SQLite DBs
+    inspector = inspect(engine)
+    if "jobs" in inspector.get_table_names():
+        existing_cols = {col["name"] for col in inspector.get_columns("jobs")}
+        additive = {
+            "batch_id": "VARCHAR(36)",
+            "operation": "VARCHAR(64) NOT NULL DEFAULT 'inspect'",
+            "duration_ms": "INTEGER",
+            "technical_json": "TEXT",
+            "frames_json": "TEXT",
+        }
+        with engine.begin() as conn:
+            for col_name, col_def in additive.items():
+                if col_name not in existing_cols:
+                    conn.execute(text(f"ALTER TABLE jobs ADD COLUMN {col_name} {col_def}"))
 
 
 def get_db() -> Generator[Session, None, None]:

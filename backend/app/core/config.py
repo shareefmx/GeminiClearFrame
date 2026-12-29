@@ -12,9 +12,9 @@ class Settings(BaseSettings):
         extra="ignore",
     )
 
-    app_name: str = "ProvLog"
-    app_subtitle: str = "Media Inspector"
-    app_version: str = "0.1.0"
+    app_name: str = "MediaLens"
+    app_subtitle: str = "Understand Your Media. Protect Your Privacy. Preserve Its Provenance."
+    app_version: str = "1.0.0"
 
     host: str = "127.0.0.1"
     port: int = 8000
@@ -31,6 +31,8 @@ class Settings(BaseSettings):
     exiftool_bin: str = "exiftool"
     ffprobe_bin: str = "ffprobe"
     ffmpeg_bin: str = "ffmpeg"
+    gwt_bin: str | None = None
+    veo_bin: str | None = None
 
     cors_origins: list[str] = Field(
         default_factory=lambda: [
@@ -48,6 +50,10 @@ class Settings(BaseSettings):
     @property
     def outputs_dir(self) -> Path:
         return self.data_dir / "outputs"
+
+    @property
+    def frames_dir(self) -> Path:
+        return self.data_dir / "frames"
 
     @property
     def resolved_database_url(self) -> str:

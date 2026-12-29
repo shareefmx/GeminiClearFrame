@@ -18,7 +18,7 @@ COPY alembic ./alembic
 COPY app ./app
 
 RUN useradd --create-home --shell /bin/bash appuser && \
-    mkdir -p /data/uploads /data/outputs && \
+    mkdir -p /data/uploads /data/outputs /data/frames && \
     chown -R appuser:appuser /app /data
 
 USER appuser

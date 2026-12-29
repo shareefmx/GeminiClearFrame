@@ -1,3 +1,4 @@
+import contextlib
 import importlib.metadata
 import shutil
 import subprocess
@@ -6,6 +7,8 @@ from typing import Annotated
 
 from fastapi import APIRouter, Depends
 
+from app.adapters.image_adapter import check_image_adapter_status
+from app.adapters.video_adapter import check_video_adapter_status
 from app.core.config import Settings, get_settings
 from app.models.schemas import HealthResponse, StorageStatus, ToolStatus
 
@@ -30,7 +33,7 @@ def _check_cli_tool(binary: str, args: list[str], timeout: int) -> ToolStatus:
     if not resolved:
         return ToolStatus(available=False, version=None, detail=f"{binary} not found in PATH")
     try:
-        proc = subprocess.run(
+        proc = subprocess.run(  # noqa: S603
             [resolved, *args],
             capture_output=True,
             text=True,
@@ -53,6 +56,17 @@ def _check_cli_tool(binary: str, args: list[str], timeout: int) -> ToolStatus:
     return ToolStatus(available=True, version=version, detail="ready")
 
 
+def _check_gpu_status() -> ToolStatus:
+    with contextlib.suppress(Exception):
+        import cv2
+
+        if hasattr(cv2, "cuda") and cv2.cuda.getCudaEnabledDeviceCount() > 0:
+            return ToolStatus(available=True, version="CUDA", detail="OpenCV CUDA enabled")
+    return ToolStatus(
+        available=False, version="CPU", detail="CPU execution active (no GPU accelerator)"
+    )
+
+
 def _dir_size(path: Path) -> int:
     if not path.exists():
         return 0
@@ -70,6 +84,12 @@ def get_health(
     ffprobe_status = _check_cli_tool(
         settings.ffprobe_bin, ["-version"], settings.subprocess_timeout_seconds
     )
+    ffmpeg_status = _check_cli_tool(
+        settings.ffmpeg_bin, ["-version"], settings.subprocess_timeout_seconds
+    )
+    image_engine_status = check_image_adapter_status(settings)
+    video_engine_status = check_video_adapter_status(settings)
+    gpu_status = _check_gpu_status()
 
     storage_ready = settings.uploads_dir.exists() and settings.outputs_dir.exists()
     storage_status = StorageStatus(
@@ -83,6 +103,7 @@ def get_health(
         c2pa_status.available
         and exiftool_status.available
         and ffprobe_status.available
+        and ffmpeg_status.available
         and storage_ready
     )
 
@@ -94,5 +115,9 @@ def get_health(
         c2pa=c2pa_status,
         exiftool=exiftool_status,
         ffprobe=ffprobe_status,
+        ffmpeg=ffmpeg_status,
+        image_engine=image_engine_status,
+        video_engine=video_engine_status,
+        gpu=gpu_status,
         storage=storage_status,
     )

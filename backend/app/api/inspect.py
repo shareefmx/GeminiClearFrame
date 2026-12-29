@@ -1,7 +1,7 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, BackgroundTasks, Depends, File, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, Form, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
@@ -20,11 +20,13 @@ async def inspect_media(
     background_tasks: BackgroundTasks,
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db)],
+    operation: Annotated[str, Form()] = "inspect",
 ) -> InspectResponse:
     purge_expired_files(db, settings)
     stored = await store_upload(file, settings)
 
     job_id = str(uuid.uuid4())
+    safe_op = operation.strip()[:64] or "inspect"
     job = Job(
         id=job_id,
         filename=stored.filename,
@@ -32,6 +34,7 @@ async def inspect_media(
         size=stored.size,
         sha256=stored.sha256,
         status="queued",
+        operation=safe_op,
         storage_key=stored.storage_key,
     )
     db.add(job)

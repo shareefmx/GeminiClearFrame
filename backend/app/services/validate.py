@@ -14,6 +14,7 @@ Image.MAX_IMAGE_PIXELS = 64_000_000
 _CONTROL_CHARS_RE = re.compile(r"[\x00-\x1f\x7f]+")
 
 _QUICKTIME_BRANDS = {b"qt  ", b"QT  "}
+_HEIC_BRANDS = {b"heic", b"heix", b"hevc", b"hevx", b"mif1", b"msf1"}
 _MP4_BRANDS = {
     b"isom",
     b"iso2",
@@ -67,7 +68,10 @@ def detect_magic_type(header: bytes, filename: str | None = None) -> DetectedFil
         raise AppError(
             code="INVALID_FILE",
             message="File is too small or corrupted to identify its format.",
-            hint="Upload a valid JPG, PNG, WebP, MP4, or MOV file.",
+            hint=(
+                "Upload a supported image (JPG, PNG, WebP, TIFF, BMP) or "
+                "video (MP4, MOV, MKV, WEBM, AVI)."
+            ),
             status_code=400,
         )
 
@@ -83,15 +87,35 @@ def detect_magic_type(header: bytes, filename: str | None = None) -> DetectedFil
     if header[:4] == b"RIFF" and header[8:12] == b"WEBP":
         return DetectedFileType(mime="image/webp", extension=".webp", kind="image")
 
-    # ISO Base Media File Format (MP4 / MOV): <4-byte size> ftyp <4-byte brand>
+    # AVI: RIFF <4 bytes> AVI
+    if header[:4] == b"RIFF" and header[8:12] == b"AVI ":
+        return DetectedFileType(mime="video/x-msvideo", extension=".avi", kind="video")
+
+    # TIFF: II*\0 (little-endian) or MM\0* (big-endian)
+    if header[:4] in {b"II*\x00", b"MM\x00*"}:
+        return DetectedFileType(mime="image/tiff", extension=".tiff", kind="image")
+
+    # BMP: BM
+    if header[:2] == b"BM":
+        return DetectedFileType(mime="image/bmp", extension=".bmp", kind="image")
+
+    # EBML Matroska / WebM: 1A 45 DF A3
+    if header[:4] == b"\x1a\x45\xdf\xa3":
+        lowered_header = header[:64].lower()
+        ext = os.path.splitext(filename or "")[1].lower()
+        if b"webm" in lowered_header or ext == ".webm":
+            return DetectedFileType(mime="video/webm", extension=".webm", kind="video")
+        return DetectedFileType(mime="video/x-matroska", extension=".mkv", kind="video")
+
+    # ISO Base Media File Format (MP4 / MOV / HEIC): <4-byte size> ftyp <4-byte brand>
     if header[4:8] == b"ftyp":
         brand = header[8:12]
+        if brand in _HEIC_BRANDS:
+            return DetectedFileType(mime="image/heic", extension=".heic", kind="image")
         if brand in _QUICKTIME_BRANDS:
             return DetectedFileType(mime="video/quicktime", extension=".mov", kind="video")
         if brand in _MP4_BRANDS:
             return DetectedFileType(mime="video/mp4", extension=".mp4", kind="video")
-        # Some MOV/MP4 writers use custom brands inside ftyp; use extension only to
-        # disambiguate between valid ISO BMFF video containers.
         ext = os.path.splitext(filename or "")[1].lower()
         if ext == ".mov":
             return DetectedFileType(mime="video/quicktime", extension=".mov", kind="video")
@@ -105,7 +129,7 @@ def detect_magic_type(header: bytes, filename: str | None = None) -> DetectedFil
     raise AppError(
         code="INVALID_FILE",
         message="Unsupported file format.",
-        hint="Upload a valid JPG, PNG, WebP, MP4, or MOV file.",
+        hint="Upload a valid JPG, PNG, WebP, TIFF, BMP, MP4, MOV, MKV, WEBM, or AVI file.",
         status_code=400,
     )
 
@@ -129,7 +153,7 @@ def validate_size_limit(size: int, kind: str, settings: Settings) -> None:
         )
 
 
-def verify_image_integrity(data: bytes) -> None:
+def verify_image_integrity(data: bytes, mime: str = "") -> None:
     try:
         with Image.open(io.BytesIO(data)) as img:
             img.verify()
@@ -141,6 +165,13 @@ def verify_image_integrity(data: bytes) -> None:
             status_code=400,
         ) from exc
     except Exception as exc:
+        if mime == "image/heic":
+            raise AppError(
+                code="HEIC_UNSUPPORTED",
+                message="HEIC decoding is not enabled in this runtime.",
+                hint="Convert the HEIC image to JPEG or PNG and re-upload.",
+                status_code=400,
+            ) from exc
         raise AppError(
             code="CORRUPT_IMAGE",
             message="Image file appears malformed or unreadable.",
