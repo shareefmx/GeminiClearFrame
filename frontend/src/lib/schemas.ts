@@ -179,3 +179,26 @@ export const DeleteJobResponseSchema = z.object({
   deleted: z.boolean(),
   id: z.string(),
 });
+
+export type CleanCategory = 'gps' | 'serial' | 'owner';
+
+export const TagDiffItemSchema = z.object({
+  tag: z.string(),
+  before: z.string().nullable().optional(),
+  after: z.string().nullable().optional(),
+  status: z.enum(['removed', 'preserved']),
+});
+
+export type TagDiffItem = z.infer<typeof TagDiffItemSchema>;
+
+export const CleanResponseSchema = z.object({
+  job_id: z.string(),
+  original_sha256: z.string(),
+  output_sha256: z.string(),
+  removed_tags: z.array(z.string()),
+  preserved_evidence_count: z.number(),
+  diff: z.array(TagDiffItemSchema),
+  download_url: z.string(),
+});
+
+export type CleanResponse = z.infer<typeof CleanResponseSchema>;

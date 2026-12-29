@@ -8,6 +8,7 @@ import { Dropzone } from '../components/Dropzone';
 import { EvidenceList } from '../components/EvidenceList';
 import { LogTerminal } from '../components/LogTerminal';
 import { Preview } from '../components/Preview';
+import { CleanupPanel } from '../features/cleanup/CleanupPanel';
 import { ApiClientError, fetchJob, uploadMedia } from '../lib/api';
 import type { EventItem } from '../lib/schemas';
 import { subscribeJobEvents } from '../lib/sse';
@@ -154,7 +155,10 @@ export function InspectPage() {
 
         <Preview job={job} />
 
-        <EvidenceList job={job} />
+        <div style={{ display: 'grid', gap: 18 }}>
+          <EvidenceList job={job} />
+          <CleanupPanel job={job} />
+        </div>
       </div>
     </>
   );

@@ -159,3 +159,27 @@ class HistoryResponseSchema(BaseModel):
 class DeleteJobResponseSchema(BaseModel):
     deleted: bool
     id: str
+
+
+CleanCategory = Literal["gps", "serial", "owner"]
+
+
+class CleanRequest(BaseModel):
+    remove: list[CleanCategory] = Field(min_length=1)
+
+
+class TagDiffItem(BaseModel):
+    tag: str
+    before: str | None = None
+    after: str | None = None
+    status: Literal["removed", "preserved"]
+
+
+class CleanResponse(BaseModel):
+    job_id: str
+    original_sha256: str
+    output_sha256: str
+    removed_tags: list[str]
+    preserved_evidence_count: int
+    diff: list[TagDiffItem]
+    download_url: str
