@@ -76,6 +76,41 @@ export const InspectResponseSchema = z.object({
   jobId: z.string(),
 });
 
+export const WatermarkBoxSchema = z.object({
+  x: z.number(),
+  y: z.number(),
+  width: z.number(),
+  height: z.number(),
+  image_width: z.number(),
+  image_height: z.number(),
+  frame_index: z.number().nullable().optional(),
+});
+
+export const WatermarkSummarySchema = z.object({
+  detected: z.boolean(),
+  kind: z.enum(['gemini_watermark', 'veo_watermark']).nullable().optional(),
+  confidence: z.number(),
+  frames_sampled: z.number(),
+  box: WatermarkBoxSchema.nullable().optional(),
+});
+
+export type WatermarkSummary = z.infer<typeof WatermarkSummarySchema>;
+
+export const C2paSummarySchema = z.object({
+  manifest_present: z.boolean(),
+  manifest_valid: z.boolean(),
+  signature_trusted: z.boolean(),
+  validation_state: z.string().nullable().optional(),
+  issuer: z.string().nullable().optional(),
+  common_name: z.string().nullable().optional(),
+  claim_generator: z.string().nullable().optional(),
+  signing_time: z.string().nullable().optional(),
+  failure_reasons: z.array(z.string()).default([]),
+  untrusted_signing_credential: z.boolean().default(false),
+});
+
+export type C2paSummary = z.infer<typeof C2paSummarySchema>;
+
 export const JobDetailSchema = z.object({
   id: z.string(),
   filename: z.string(),
@@ -88,6 +123,9 @@ export const JobDetailSchema = z.object({
   created_at: z.string(),
   evidence: z.array(EvidenceItemSchema),
   events: z.array(EventItemSchema),
+  c2pa: C2paSummarySchema.nullable().optional(),
+  metadata: z.record(z.unknown()).default({}),
+  watermark: WatermarkSummarySchema.nullable().optional(),
   has_output: z.boolean(),
   error_message: z.string().nullable().optional(),
 });

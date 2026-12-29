@@ -1,7 +1,9 @@
 import datetime
 import json
 import shutil
+import struct
 import subprocess
+import zlib
 from pathlib import Path
 
 import c2pa
@@ -151,10 +153,21 @@ def create_test_c2pa_signed_png(
 
 
 def tamper_png_idat(src: Path, dest: Path) -> Path:
+    """Tamper with the embedded C2PA caBX chunk while keeping PNG chunk CRCs valid."""
     raw = bytearray(src.read_bytes())
-    idx = raw.find(b"IDAT")
-    assert idx != -1
-    raw[idx + 12] ^= 0xFF
+    offset = 8  # PNG signature
+    while offset + 12 <= len(raw):
+        chunk_len = struct.unpack(">I", raw[offset : offset + 4])[0]
+        chunk_type = raw[offset + 4 : offset + 8]
+        data_start = offset + 8
+        data_end = data_start + chunk_len
+        if chunk_type == b"caBX" and chunk_len > 32:
+            # Flip a byte near the end of the JUMBF signature payload and update PNG CRC
+            raw[data_end - 8] ^= 0xFF
+            new_crc = zlib.crc32(bytes(raw[offset + 4 : data_end])) & 0xFFFFFFFF
+            raw[data_end : data_end + 4] = struct.pack(">I", new_crc)
+            break
+        offset = data_end + 4
     dest.write_bytes(bytes(raw))
     return dest
 

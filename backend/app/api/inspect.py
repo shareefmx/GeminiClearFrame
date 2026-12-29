@@ -1,13 +1,14 @@
 import uuid
 from typing import Annotated
 
-from fastapi import APIRouter, Depends, File, UploadFile
+from fastapi import APIRouter, BackgroundTasks, Depends, File, UploadFile
 from sqlalchemy.orm import Session
 
 from app.core.config import Settings, get_settings
 from app.models.db import Job, get_db
 from app.models.schemas import InspectResponse
 from app.services.events import append_job_event
+from app.services.pipeline import run_inspection_job
 from app.services.storage import purge_expired_files, store_upload
 
 router = APIRouter(tags=["inspect"])
@@ -16,6 +17,7 @@ router = APIRouter(tags=["inspect"])
 @router.post("/inspect", response_model=InspectResponse, status_code=202)
 async def inspect_media(
     file: Annotated[UploadFile, File(...)],
+    background_tasks: BackgroundTasks,
     settings: Annotated[Settings, Depends(get_settings)],
     db: Annotated[Session, Depends(get_db)],
 ) -> InspectResponse:
@@ -44,4 +46,5 @@ async def inspect_media(
         progress=15,
     )
 
+    background_tasks.add_task(run_inspection_job, job_id, settings)
     return InspectResponse(jobId=job_id)

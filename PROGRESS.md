@@ -2,30 +2,27 @@
 
 ## Overall status
 
-- **Current phase:** Phase 3 — Readers, watermark detector, verdict engine (shipping PR)
-- **Overall completion:** 45%
+- **Current phase:** Phase 4 — SSE log and Inspect page (shipping PR)
+- **Overall completion:** 60%
 - **Last updated:** 2026-12-29
 
 ## Completed
 
-- **Phase 1 (merged to `main`):** FastAPI scaffold, SQLite/Alembic schema, `GET /api/health`, React + TypeScript + Vite + TanStack Query + Zod + CSS variables light/dark shell, baseline CI.
-- **Phase 2 (merged to `main`):** Magic-byte validation, size limits, decompression-bomb protection, randomized storage + SHA-256 + 24h retention purge, `POST /api/inspect`, `GET /api/jobs/{id}`, `GET /api/jobs/{id}/media`, frontend `Dropzone`.
-- **Phase 3:**
-  - `c2pa_reader.py`: `c2pa-python` manifest extraction, signature & hash verification, trust status, and tampered-claim extraction.
-  - `exif_reader.py`: ExifTool metadata extraction + direct PNG `tEXt`/`zTXt`/`iTXt` generator parameter parsing.
-  - `video_reader.py`: `ffprobe` container & stream metadata inspection.
-  - `watermark_detector.py`: Read-only bottom-right template matching for visible Gemini 4-point star & Veo wordmark on images and sampled video frames (`ffmpeg`), with concavity anti-false-positive verification.
-  - `verdict.py`: Pure priority-ordered verdict engine (`could_not_verify` -> `ai_generated` -> `ai_edited` -> `likely_ai_generated` -> `no_markers_found` with required disclaimer).
-  - Real C2PA, ExifTool, FFmpeg, and OpenCV tests (`test_readers_verdict.py`, `test_watermark.py`, 21/21 backend tests passing).
+- **Phase 1–3 (merged to `main`):** FastAPI scaffold, SQLite/Alembic schema, `/api/health`, upload validation & safe storage, C2PA reader & verification, ExifTool + PNG chunk parser, `ffprobe` video reader, read-only visible Gemini/Veo watermark detector, and pure verdict engine.
+- **Phase 4:**
+  - `backend/app/services/pipeline.py`: Background inspection pipeline persisting real step events (`upload`, `pipeline`, `c2pa_read`, `c2pa_validation`, `metadata_read`, `video_container`, `watermark_detection`, `verdict`, `completed`).
+  - `backend/app/api/jobs.py`: `GET /api/jobs/{id}/events` SSE stream with `since_seq` / `Last-Event-ID` replay, plus full `c2pa`, `metadata`, and `watermark` box payloads on `GET /api/jobs/{id}`.
+  - `frontend/src/lib/sse.ts`: Auto-reconnecting EventSource client resuming from last `seq` with Zod validation.
+  - `frontend/src/components/LogTerminal.tsx`, `Preview.tsx`, `EvidenceList.tsx`, and `frontend/src/pages/InspectPage.tsx`: 3-column Inspect view with live terminal, watermark highlight bounding box toggle, and signed vs. unsigned evidence badges.
+  - Tests: `test_pipeline_sse.py` (23/23 backend tests passing) and `LogTerminal.test.tsx` + `InspectPage.test.tsx` (6/6 frontend tests passing).
 
 ## In progress
 
-- Verifying Phase 3 PR on GitHub Actions (`feat/phase-3-readers-verdict`).
+- Verifying Phase 4 PR on GitHub Actions (`feat/phase-4-sse-inspect`).
 
 ## Next
 
-- Phase 4: Real-time SSE event log, background inspection pipeline runner, and 3-column Inspect page with watermark highlight overlay.
-- Phase 5: History search/filter/sort/pagination, JSON report export, Overview live stats, Repo Notes, Settings, and Help pages.
+- Phase 5: History search/filter/sort/pagination, JSON report export, DELETE `/api/jobs/{id}`, Overview live stats, Repo Notes, Settings, and Help pages.
 - Phase 6: Verified privacy cleanup (`409` on C2PA, explicit allowlist, re-read verification, before/after tag diff, download).
 - Phase 7: Playwright E2E tests, Dockerfiles & `docker-compose.yml`, full CI/CD workflows & security scans, and comprehensive `README.md`.
 
@@ -36,19 +33,19 @@
 | Frontend lint | Passed | `npm run lint` (0 errors) |
 | TypeScript | Passed | `npm run typecheck` (0 errors) |
 | Backend lint | Passed | `ruff check app tests` (0 errors) |
-| Backend tests | Passed | `pytest -v` (21 passed) |
-| Frontend tests | Passed | `vitest run` (2 passed) |
-| Integration tests | Passed | `test_upload_storage.py`, `test_readers_verdict.py`, `test_watermark.py` |
+| Backend tests | Passed | `pytest -v` (23 passed) |
+| Frontend tests | Passed | `vitest run` (6 passed) |
+| Integration tests | Passed | `test_pipeline_sse.py` + `test_upload_storage.py` |
 | E2E tests | Pending | Phase 7 |
 | Docker build | Pending | Phase 7 |
-| GitHub Actions | Pending | PR #2, #3 merged; Phase 3 PR opening |
+| GitHub Actions | Pending | PR #2, #3, #4 merged; Phase 4 PR opening |
 
 ## GitHub
 
-- **Branch:** `feat/phase-3-readers-verdict`
+- **Branch:** `feat/phase-4-sse-inspect`
 - **Latest commit:** Pending commit
 - **Pull request:** Pending
-- **Merge status:** Phase 1 (#2) and Phase 2 (#3) merged
+- **Merge status:** PR #2, #3, #4 merged
 
 ## Deployment
 

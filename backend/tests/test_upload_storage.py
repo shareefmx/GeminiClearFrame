@@ -91,8 +91,8 @@ def test_upload_valid_png_with_wrong_extension_and_retrieve_job(tmp_path: Path) 
     assert data["mime"] == "image/png"
     assert data["size"] == len(png_bytes)
     assert data["sha256"] == expected_sha
-    assert data["status"] == "queued"
-    assert len(data["events"]) == 1
+    assert data["status"] == "completed"
+    assert len(data["events"]) >= 1
     assert data["events"][0]["step"] == "upload"
 
     # Stored file must use randomized key inside uploads_dir

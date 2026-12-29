@@ -1,33 +1,148 @@
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { Terminal } from 'lucide-react';
+import { useEffect, useState } from 'react';
+import { useSearchParams } from 'react-router-dom';
+import { Button } from '../components/Button';
 import { Card } from '../components/Card';
+import { Dropzone } from '../components/Dropzone';
+import { EvidenceList } from '../components/EvidenceList';
+import { LogTerminal } from '../components/LogTerminal';
+import { Preview } from '../components/Preview';
+import { ApiClientError, fetchJob, uploadMedia } from '../lib/api';
+import type { EventItem } from '../lib/schemas';
+import { subscribeJobEvents } from '../lib/sse';
 
 export function InspectPage() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const queryClient = useQueryClient();
+  const activeJobId = searchParams.get('jobId');
+
+  const [uploading, setUploading] = useState(false);
+  const [uploadError, setUploadError] = useState<string | null>(null);
+  const [liveEvents, setLiveEvents] = useState<EventItem[]>([]);
+  const [connState, setConnState] = useState<'connecting' | 'live' | 'reconnecting' | 'closed'>('closed');
+  const [showLog, setShowLog] = useState(false);
+
+  const jobQuery = useQuery({
+    queryKey: ['job', activeJobId],
+    queryFn: () => fetchJob(activeJobId!),
+    enabled: Boolean(activeJobId),
+  });
+
+  useEffect(() => {
+    if (!activeJobId) {
+      setLiveEvents([]);
+      setConnState('closed');
+      return;
+    }
+
+    setLiveEvents([]);
+    setShowLog(true);
+    const unsubscribe = subscribeJobEvents(activeJobId, {
+      initialSeq: 0,
+      onConnectionChange: setConnState,
+      onEvent: (ev) => {
+        setLiveEvents((prev) => (prev.some((p) => p.seq === ev.seq) ? prev : [...prev, ev]));
+      },
+      onDone: () => {
+        void queryClient.invalidateQueries({ queryKey: ['job', activeJobId] });
+      },
+    });
+
+    return () => {
+      unsubscribe();
+    };
+  }, [activeJobId, queryClient]);
+
+  const handleFileSelected = async (file: File) => {
+    setUploadError(null);
+    setUploading(true);
+    try {
+      const { jobId } = await uploadMedia(file);
+      setSearchParams({ jobId });
+      setShowLog(true);
+    } catch (err) {
+      if (err instanceof ApiClientError) {
+        setUploadError(`${err.message} (${err.hint})`);
+      } else {
+        setUploadError('Upload failed. Please verify the backend is running.');
+      }
+    } finally {
+      setUploading(false);
+    }
+  };
+
+  const job = jobQuery.data ?? null;
+  const displayedEvents = liveEvents.length > 0 ? liveEvents : (job?.events ?? []);
+
   return (
     <>
       <div className="page-header">
         <div>
           <h1 className="page-title">Inspect</h1>
           <p className="page-description">
-            Upload JPG, PNG, WebP, MP4, or MOV files locally to inspect provenance markers and run verified privacy cleanup.
+            Upload JPG, PNG, WebP, MP4, or MOV files locally to inspect provenance markers and verify privacy cleanup.
           </p>
         </div>
+        {activeJobId && (
+          <Button onClick={() => setShowLog((prev) => !prev)}>
+            <Terminal size={15} aria-hidden="true" />
+            <span>{showLog ? 'Hide log' : 'Show log'}</span>
+          </Button>
+        )}
       </div>
 
+      {showLog && activeJobId && (
+        <LogTerminal
+          events={displayedEvents}
+          connectionState={connState}
+          jobFilename={job?.filename ?? activeJobId}
+        />
+      )}
+
       <div className="three-col-grid">
-        <Card title="Upload" subtitle="Images up to 25 MB · Videos up to 500 MB">
-          <p style={{ margin: 0, color: 'var(--muted)' }}>
-            Interactive dropzone and upload pipeline will be enabled in Phase 2 &amp; Phase 4.
-          </p>
-        </Card>
-        <Card title="Preview & Verdict" subtitle="Read-only preview with optional watermark overlay">
-          <div className="honest-notice">
-            No AI markers found. This does not prove that the file is not AI-generated.
+        <Card title="Upload" subtitle="Processed strictly on localhost">
+          <div style={{ display: 'grid', gap: 12 }}>
+            <Dropzone onFileSelected={handleFileSelected} disabled={uploading} />
+            {uploading && (
+              <div style={{ fontSize: 13, color: 'var(--accent)' }}>
+                Uploading and validating file...
+              </div>
+            )}
+            {uploadError && (
+              <div
+                role="alert"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 9,
+                  background: 'var(--danger-soft)',
+                  color: 'var(--danger)',
+                  fontSize: 12.5,
+                }}
+              >
+                {uploadError}
+              </div>
+            )}
+            {jobQuery.isError && (
+              <div
+                role="alert"
+                style={{
+                  padding: '10px 12px',
+                  borderRadius: 9,
+                  background: 'var(--danger-soft)',
+                  color: 'var(--danger)',
+                  fontSize: 12.5,
+                }}
+              >
+                Failed to load inspection job.
+              </div>
+            )}
           </div>
         </Card>
-        <Card title="Evidence & Cleanup" subtitle="Signed vs. unsigned evidence and verified tag removal">
-          <p style={{ margin: 0, color: 'var(--muted)' }}>
-            Evidence breakdown, JSON report export, and verified privacy cleanup appear after inspection.
-          </p>
-        </Card>
+
+        <Preview job={job} />
+
+        <EvidenceList job={job} />
       </div>
     </>
   );

@@ -1,5 +1,5 @@
 from datetime import datetime
-from typing import Literal
+from typing import Any, Literal
 
 from pydantic import BaseModel, Field
 
@@ -67,6 +67,37 @@ class InspectResponse(BaseModel):
     jobId: str
 
 
+class WatermarkBoxSchema(BaseModel):
+    x: int
+    y: int
+    width: int
+    height: int
+    image_width: int
+    image_height: int
+    frame_index: int | None = None
+
+
+class WatermarkSummarySchema(BaseModel):
+    detected: bool
+    kind: Literal["gemini_watermark", "veo_watermark"] | None = None
+    confidence: float = 0.0
+    frames_sampled: int = 0
+    box: WatermarkBoxSchema | None = None
+
+
+class C2paSummarySchema(BaseModel):
+    manifest_present: bool = False
+    manifest_valid: bool = False
+    signature_trusted: bool = False
+    validation_state: str | None = None
+    issuer: str | None = None
+    common_name: str | None = None
+    claim_generator: str | None = None
+    signing_time: str | None = None
+    failure_reasons: list[str] = Field(default_factory=list)
+    untrusted_signing_credential: bool = False
+
+
 class JobDetailResponse(BaseModel):
     id: str
     filename: str
@@ -79,5 +110,8 @@ class JobDetailResponse(BaseModel):
     created_at: datetime
     evidence: list[EvidenceItem] = Field(default_factory=list)
     events: list[EventItem] = Field(default_factory=list)
+    c2pa: C2paSummarySchema | None = None
+    metadata: dict[str, Any] = Field(default_factory=dict)
+    watermark: WatermarkSummarySchema | None = None
     has_output: bool = False
     error_message: str | None = None
