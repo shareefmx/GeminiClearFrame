@@ -221,3 +221,20 @@ __marimo__/
 
 # Streamlit
 .streamlit/secrets.toml
+
+# Node / Frontend
+node_modules/
+frontend/dist/
+frontend/.vite/
+playwright-report/
+test-results/
+
+# Local application data & uploads
+data/
+backend/data/
+uploads/
+outputs/
+*.db
+*.sqlite
+*.sqlite3
+
