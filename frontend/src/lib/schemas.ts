@@ -43,3 +43,53 @@ export const VerdictSchema = z.enum([
 ]);
 
 export type VerdictType = z.infer<typeof VerdictSchema>;
+
+export const EvidenceItemSchema = z.object({
+  source: z.enum([
+    'c2pa',
+    'iptc',
+    'xmp',
+    'exif',
+    'png',
+    'video',
+    'visible_watermark',
+  ]),
+  field: z.string(),
+  value: z.string(),
+  strength: z.enum(['signed', 'unsigned']),
+});
+
+export type EvidenceItem = z.infer<typeof EvidenceItemSchema>;
+
+export const EventItemSchema = z.object({
+  seq: z.number(),
+  time: z.string(),
+  level: z.enum(['info', 'success', 'warning', 'error']),
+  step: z.string(),
+  message: z.string(),
+  progress: z.number(),
+});
+
+export type EventItem = z.infer<typeof EventItemSchema>;
+
+export const InspectResponseSchema = z.object({
+  jobId: z.string(),
+});
+
+export const JobDetailSchema = z.object({
+  id: z.string(),
+  filename: z.string(),
+  mime: z.string(),
+  size: z.number(),
+  sha256: z.string(),
+  status: z.enum(['queued', 'running', 'completed', 'failed']),
+  verdict: VerdictSchema.nullable().optional(),
+  explanation: z.string().nullable().optional(),
+  created_at: z.string(),
+  evidence: z.array(EvidenceItemSchema),
+  events: z.array(EventItemSchema),
+  has_output: z.boolean(),
+  error_message: z.string().nullable().optional(),
+});
+
+export type JobDetail = z.infer<typeof JobDetailSchema>;

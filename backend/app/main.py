@@ -5,6 +5,8 @@ from fastapi import FastAPI
 from fastapi.middleware.cors import CORSMiddleware
 
 from app.api.health import router as health_router
+from app.api.inspect import router as inspect_router
+from app.api.jobs import router as jobs_router
 from app.core.config import get_settings
 from app.core.errors import register_exception_handlers
 from app.core.logging import configure_logging
@@ -37,6 +39,8 @@ def create_app() -> FastAPI:
 
     register_exception_handlers(app)
     app.include_router(health_router, prefix="/api")
+    app.include_router(inspect_router, prefix="/api")
+    app.include_router(jobs_router, prefix="/api")
     return app
 
 
