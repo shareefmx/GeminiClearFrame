@@ -486,6 +486,109 @@ def _preserve_metadata(input_path: Path, output_path: Path, media_type: str) -> 
     return False
 
 
+_SAFE_META_TAGS_IMAGE = {
+    "title": ("XMP:Title", "EXIF:ImageDescription"),
+    "author": ("EXIF:Artist", "XMP:Creator"),
+    "copyright": ("EXIF:Copyright", "XMP:Rights"),
+    "comment": ("EXIF:UserComment", "XMP:Description"),
+}
+
+_SAFE_META_TAGS_VIDEO = {
+    "title": ("ItemList:Title", "XMP:Title"),
+    "author": ("ItemList:Author", "XMP:Creator"),
+    "copyright": ("ItemList:Copyright", "XMP:Rights"),
+    "comment": ("ItemList:Comment", "XMP:Description"),
+}
+
+_SKIP_META_KEYS = {
+    "SourceFile",
+    "ExifTool:ExifToolVersion",
+    "File:FileName",
+    "File:Directory",
+    "File:FileSize",
+    "File:FileModifyDate",
+    "File:FileAccessDate",
+    "File:FileInodeChangeDate",
+    "File:FilePermissions",
+    "System:FileName",
+    "System:Directory",
+}
+
+
+def _clean_meta_value(raw: Any) -> str:
+    txt = str(raw or "").replace("\r", " ").replace("\n", " ").replace("\x00", "").strip()
+    return txt[:400]
+
+
+def read_media_metadata(path: Path) -> dict[str, Any]:
+    """Read embedded EXIF/XMP/container metadata safely for UI inspection."""
+    if not path.is_file():
+        return {}
+    exiftool_bin = shutil.which("exiftool")
+    if not exiftool_bin:
+        return {}
+    proc = subprocess.run(
+        [exiftool_bin, "-json", "-G0", "-struct", str(path)],
+        capture_output=True,
+        text=True,
+        timeout=15,
+        shell=False,
+        check=False,
+    )
+    if proc.returncode != 0 or not proc.stdout.strip():
+        return {}
+    try:
+        parsed = json.loads(proc.stdout)
+    except json.JSONDecodeError:
+        return {}
+    if not isinstance(parsed, list) or not parsed or not isinstance(parsed[0], dict):
+        return {}
+    clean: dict[str, Any] = {}
+    for k, v in parsed[0].items():
+        if k in _SKIP_META_KEYS or str(k).startswith("System:File"):
+            continue
+        clean[str(k)] = v
+    return clean
+
+
+def apply_custom_metadata(
+    output_path: Path,
+    media_type: str,
+    custom_metadata: dict[str, Any] | None,
+) -> bool:
+    """Write user-authored Title/Author/Copyright/Comment fields to output_path via ExifTool."""
+    if not custom_metadata or not output_path.is_file():
+        return False
+    tag_map = _SAFE_META_TAGS_IMAGE if media_type == "image" else _SAFE_META_TAGS_VIDEO
+    arg_lines: list[str] = []
+    for field, targets in tag_map.items():
+        val = _clean_meta_value(custom_metadata.get(field))
+        if val:
+            for tag in targets:
+                arg_lines.append(f"-{tag}={val}")
+    if not arg_lines:
+        return False
+
+    exiftool_bin = shutil.which("exiftool")
+    if not exiftool_bin:
+        raise EngineError("ExifTool is required on PATH to edit or enter custom metadata fields.")
+
+    stdin_payload = "\n".join(arg_lines) + f"\n{output_path}\n"
+    proc = subprocess.run(
+        [exiftool_bin, "-overwrite_original", "-q", "-@", "-"],
+        input=stdin_payload,
+        capture_output=True,
+        text=True,
+        timeout=30,
+        shell=False,
+        check=False,
+    )
+    if proc.returncode != 0:
+        err = (proc.stderr or proc.stdout or "ExifTool write error").strip()
+        raise EngineError(f"Failed to update metadata: {err}")
+    return True
+
+
 def _read_stream_chunks(pipe: Any, on_chunk: Callable[[str], None]) -> None:
     buf = bytearray()
     while True:
@@ -576,7 +679,16 @@ def run_engine(
     if exit_code == 0 and output_path.is_file() and output_path.stat().st_size > 0:
         preserved = _preserve_metadata(input_path, output_path, media_type)
         if on_log and preserved:
-            on_log("info", "Preserved source EXIF/XMP metadata on output.", 98)
+            on_log("info", "Preserved source EXIF/XMP metadata on output.", 97)
+        custom_meta = (options or {}).get("metadata") if isinstance(options, dict) else None
+        if isinstance(custom_meta, dict) and any(
+            str(v or "").strip() for v in custom_meta.values()
+        ):
+            updated = apply_custom_metadata(output_path, media_type, custom_meta)
+            if updated:
+                preserved = True
+                if on_log:
+                    on_log("info", "Applied custom user metadata fields to output.", 99)
         return EngineResult(
             status="completed",
             exit_code=0,

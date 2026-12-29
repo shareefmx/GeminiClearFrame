@@ -3,16 +3,16 @@ requires = ["hatchling>=1.25.0"]
 build-backend = "hatchling.build"
 
 [project]
-name = "clearframe"
+name = "geminiclearframe"
 version = "0.1.0"
-description = "ClearFrame — Local offline dashboard and CLI for removing visible Gemini and Veo watermarks"
+description = "GeminiClearFrame — Local offline dashboard and CLI for removing visible Gemini and Veo watermarks"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [
   { name = "Muhammed Shareef M" },
 ]
-urls = { Homepage = "https://shareefmottath.tech", Repository = "https://github.com/shareefmx/ClearFrame" }
+urls = { Homepage = "https://shareefmottath.tech", Repository = "https://github.com/shareefmx/GeminiClearFrame" }
 dependencies = [
   "fastapi>=0.115.0,<1.0.0",
   "uvicorn>=0.32.0,<1.0.0",
@@ -28,6 +28,7 @@ dev = [
 ]
 
 [project.scripts]
+geminiclearframe = "clearframe.cli:main"
 clearframe = "clearframe.cli:main"
 
 [tool.hatch.build.targets.wheel]

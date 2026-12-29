@@ -1,7 +1,7 @@
 (function () {
   'use strict';
 
-  const THEME_KEY = 'clearframe.theme';
+  const THEME_KEY = 'geminiclearframe.theme';
   const IMAGE_EXTS = new Set(['.jpg', '.jpeg', '.png', '.webp', '.bmp']);
   const VIDEO_EXTS = new Set(['.mp4', '.mov', '.mkv']);
 
@@ -133,7 +133,7 @@
     for (const sec of document.querySelectorAll('.page')) {
       sec.classList.toggle('active', sec.id === `page-${page}`);
     }
-    $('topbar-title').textContent = PAGE_TITLES[page] || 'ClearFrame';
+    $('topbar-title').textContent = PAGE_TITLES[page] || 'GeminiClearFrame';
     if (page === 'overview') refreshOverview();
     if (page === 'history') refreshHistory();
     if (page === 'settings') refreshSettings();
@@ -306,7 +306,17 @@
     navigate('workspace');
   }
 
+  function gatherWorkspaceMetadata() {
+    return {
+      title: $('opt-meta-title').value.trim(),
+      author: $('opt-meta-author').value.trim(),
+      copyright: $('opt-meta-copyright').value.trim(),
+      comment: $('opt-meta-comment').value.trim(),
+    };
+  }
+
   function gatherWorkspaceOptions() {
+    const metadata = gatherWorkspaceMetadata();
     if (state.selectedMediaType === 'image') {
       return {
         denoise: $('opt-img-denoise').value,
@@ -315,6 +325,7 @@
         threshold: Number($('opt-img-threshold').value || 0.25),
         force: $('opt-img-force').checked,
         legacy: $('opt-img-legacy').checked,
+        metadata,
       };
     }
     const alphaRaw = $('opt-vid-alpha').value.trim();
@@ -326,6 +337,7 @@
       variant: $('opt-vid-variant').value,
       region: $('opt-vid-region').value.trim(),
       veo_alpha: alphaRaw ? Number(alphaRaw) : null,
+      metadata,
     };
   }
 
@@ -371,6 +383,7 @@
       const job = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
       state.activeJob = job;
       renderWorkspaceJob(job);
+      loadJobMetadata(jobId);
       if (job.status === 'queued' || job.status === 'running') {
         state.pollTimer = window.setInterval(async () => {
           const fresh = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
@@ -378,6 +391,7 @@
           renderWorkspaceJob(fresh);
           if (['completed', 'skipped', 'failed'].includes(fresh.status)) {
             stopWorkspacePoll();
+            loadJobMetadata(jobId);
             refreshHealth();
           }
         }, 900);
@@ -511,6 +525,75 @@
     }));
   }
 
+  async function loadJobMetadata(jobId) {
+    const host = $('ws-metadata-body');
+    try {
+      const data = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}/metadata`);
+      host.classList.remove('hidden');
+      host.innerHTML = '';
+      host.appendChild(el('h3', { className: 'card-title', style: 'font-size:14px;margin-bottom:8px;', textContent: 'Embedded Metadata' }));
+
+      const tags = (data.output_metadata && Object.keys(data.output_metadata).length > 0)
+        ? data.output_metadata
+        : (data.input_metadata || {});
+      const entries = Object.entries(tags).slice(0, 12);
+      if (entries.length === 0) {
+        host.appendChild(el('p', {
+          className: 'muted',
+          style: 'font-size:12.5px;margin:0 0 10px;',
+          textContent: data.exiftool_available ? 'No EXIF/XMP tags detected yet.' : 'Install ExifTool to inspect or edit detailed EXIF/XMP tags.',
+        }));
+      } else {
+        const dl = el('dl', { className: 'kv-list', style: 'margin-bottom:12px;' });
+        for (const [k, v] of entries) {
+          dl.appendChild(el('dt', { textContent: k }));
+          dl.appendChild(el('dd', { textContent: typeof v === 'string' ? v : JSON.stringify(v) }));
+        }
+        host.appendChild(dl);
+      }
+
+      if (state.activeJob && state.activeJob.has_output && data.exiftool_available) {
+        const titleIn = el('input', { type: 'text', placeholder: 'Title', value: String(tags['XMP:Title'] || tags['ItemList:Title'] || '') });
+        const authorIn = el('input', { type: 'text', placeholder: 'Author / Artist', value: String(tags['EXIF:Artist'] || tags['XMP:Creator'] || tags['ItemList:Author'] || '') });
+        const copyIn = el('input', { type: 'text', placeholder: 'Copyright', value: String(tags['EXIF:Copyright'] || tags['XMP:Rights'] || tags['ItemList:Copyright'] || '') });
+        const commentIn = el('input', { type: 'text', placeholder: 'Comment', value: String(tags['EXIF:UserComment'] || tags['XMP:Description'] || tags['ItemList:Comment'] || '') });
+
+        const formWrap = el('div', { className: 'opts-group' }, [
+          el('div', { className: 'field' }, [el('span', { textContent: 'Title' }), titleIn]),
+          el('div', { className: 'field' }, [el('span', { textContent: 'Author / Artist' }), authorIn]),
+          el('div', { className: 'field' }, [el('span', { textContent: 'Copyright' }), copyIn]),
+          el('div', { className: 'field' }, [el('span', { textContent: 'Comment' }), commentIn]),
+          el('button', {
+            className: 'btn btn-ghost btn-sm',
+            type: 'button',
+            textContent: 'Update Output Metadata',
+            onClick: async () => {
+              try {
+                await apiJson(`/api/jobs/${encodeURIComponent(jobId)}/metadata`, {
+                  method: 'POST',
+                  headers: { 'Content-Type': 'application/json' },
+                  body: JSON.stringify({
+                    title: titleIn.value.trim(),
+                    author: authorIn.value.trim(),
+                    copyright: copyIn.value.trim(),
+                    comment: commentIn.value.trim(),
+                  }),
+                });
+                showBanner('Output metadata updated.', 'success');
+                loadJobMetadata(jobId);
+              } catch (err) {
+                showBanner(err.message, 'error');
+              }
+            },
+          }),
+        ]);
+        host.appendChild(formWrap);
+      }
+    } catch {
+      host.classList.add('hidden');
+    }
+  }
+
   async function handleRetry(jobId) {
     try {
       await apiJson(`/api/jobs/${encodeURIComponent(jobId)}/retry`, { method: 'POST' });
@@ -541,6 +624,7 @@
         $('ws-preview-body').className = 'preview-empty';
         $('ws-details-body').innerHTML = '<p>Select or upload a file to inspect output.</p>';
         $('ws-details-body').className = 'details-empty';
+        $('ws-metadata-body').classList.add('hidden');
       }
       showBanner('Job record deleted.', 'success');
       refreshOverview();

@@ -60,7 +60,7 @@ def test_dashboard_html_and_api_lifecycle(tmp_path: Path) -> None:
     with TestClient(app, base_url="http://127.0.0.1:8787") as client:
         home = client.get("/")
         assert home.status_code == 200
-        assert "ClearFrame" in home.text
+        assert "GeminiClearFrame" in home.text
 
         health = client.get("/api/health")
         assert health.status_code == 200
@@ -99,7 +99,7 @@ def test_dashboard_html_and_api_lifecycle(tmp_path: Path) -> None:
         out_dl = client.get(f"/api/jobs/{job_id}/output?download=1")
         assert out_dl.status_code == 200
         assert out_dl.content == raw_png + b"CLEAN"
-        assert "clearframe_photo.png" in out_dl.headers["content-disposition"]
+        assert "geminiclearframe_photo.png" in out_dl.headers["content-disposition"]
 
         # Create skipped video job then retry
         vid_resp = client.post(
@@ -121,6 +121,11 @@ def test_dashboard_html_and_api_lifecycle(tmp_path: Path) -> None:
         assert hist["total"] == 1
         assert hist["stats"]["succeeded"] == 1
         assert hist["stats"]["skipped"] == 1
+
+        # Metadata inspection & update on completed output
+        meta_resp = client.get(f"/api/jobs/{job_id}/metadata")
+        assert meta_resp.status_code == 200
+        assert "input_metadata" in meta_resp.json()
 
         # Settings persistence
         post_set = client.post("/api/settings", json={"image": {"threshold": 0.4}})

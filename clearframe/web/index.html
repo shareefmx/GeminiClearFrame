@@ -3,7 +3,7 @@
   <head>
     <meta charset="UTF-8" />
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-    <title>ClearFrame — Local Media Workspace</title>
+    <title>GeminiClearFrame — Local Media Workspace</title>
     <link rel="icon" type="image/svg+xml" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Crect width='32' height='32' rx='8' fill='%234f46e5'/%3E%3Cpath d='M9 12V9h3m8 0h3v3m0 8v3h-3m-8 0H9v-3' stroke='%23ffffff' stroke-width='2.2' stroke-linecap='round' stroke-linejoin='round' fill='none'/%3E%3Crect x='12.5' y='12.5' width='7' height='7' rx='1.5' stroke='%23ffffff' stroke-width='2' fill='none'/%3E%3C/svg%3E" />
     <link rel="stylesheet" href="/static/app.css" />
   </head>
@@ -18,7 +18,7 @@
             </svg>
           </div>
           <div class="brand-copy">
-            <span class="brand-title">ClearFrame</span>
+            <span class="brand-title">GeminiClearFrame</span>
             <span class="brand-subtitle">Local Studio</span>
           </div>
         </div>
@@ -64,7 +64,7 @@
       <div class="main-column">
         <header class="topbar">
           <div class="breadcrumb">
-            <span class="breadcrumb-root">ClearFrame</span>
+            <span class="breadcrumb-root">GeminiClearFrame</span>
             <span class="breadcrumb-sep">/</span>
             <span class="breadcrumb-current" id="topbar-title">Overview</span>
           </div>
@@ -221,6 +221,28 @@
                   </div>
                 </details>
 
+                <details class="advanced-panel" id="ws-metadata-panel">
+                  <summary>Edit / Enter Metadata (Optional)</summary>
+                  <div class="opts-group">
+                    <label class="field">
+                      <span>Title</span>
+                      <input type="text" id="opt-meta-title" maxlength="200" placeholder="Leave blank to keep original" />
+                    </label>
+                    <label class="field">
+                      <span>Author / Artist</span>
+                      <input type="text" id="opt-meta-author" maxlength="200" placeholder="e.g. Muhammed Shareef M" />
+                    </label>
+                    <label class="field">
+                      <span>Copyright</span>
+                      <input type="text" id="opt-meta-copyright" maxlength="200" placeholder="e.g. © 2026 GeminiClearFrame" />
+                    </label>
+                    <label class="field">
+                      <span>Comment / Description</span>
+                      <input type="text" id="opt-meta-comment" maxlength="400" placeholder="Optional description" />
+                    </label>
+                  </div>
+                </details>
+
                 <div class="stack-actions">
                   <button class="btn btn-primary" id="ws-submit-btn" type="button" disabled>Start Processing</button>
                   <button class="btn btn-ghost hidden" id="ws-open-log-btn" type="button">Live Log</button>
@@ -256,6 +278,7 @@
                 <div id="ws-details-body" class="details-empty">
                   <p>Output details and download controls will appear once a job is queued.</p>
                 </div>
+                <div id="ws-metadata-body" class="hidden" style="margin-top: 16px; padding-top: 14px; border-top: 1px solid var(--border);"></div>
               </div>
             </div>
           </section>
@@ -408,10 +431,10 @@
               <div class="card">
                 <h2 class="card-title">Limitations &amp; Metadata</h2>
                 <ul class="help-list">
-                  <li>ClearFrame removes <strong>visible corner watermarks only</strong> from media you created or have permission to edit.</li>
+                  <li>GeminiClearFrame removes <strong>visible corner watermarks only</strong> from media you created or have permission to edit.</li>
                   <li>Results can vary on heavily resized, cropped, or recompressed media.</li>
                   <li><strong>EXIF and XMP</strong> metadata are preserved on outputs where supported; <strong>invisible watermarks (such as SynthID) remain</strong>.</li>
-                  <li>If engines fail health checks in the terminal, run <code>clearframe doctor</code> or <code>clearframe setup --force</code>.</li>
+                  <li>If engines fail health checks in the terminal, run <code>geminiclearframe doctor</code> or <code>geminiclearframe setup --force</code>.</li>
                 </ul>
               </div>
             </div>

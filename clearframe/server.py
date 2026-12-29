@@ -34,7 +34,13 @@ from clearframe.config import (
     load_settings,
     save_settings,
 )
-from clearframe.engines import EngineError, ensure_all_engines, get_engines_status
+from clearframe.engines import (
+    EngineError,
+    apply_custom_metadata,
+    ensure_all_engines,
+    get_engines_status,
+    read_media_metadata,
+)
 from clearframe.jobs import JobManager
 
 _LOCAL_HOSTS = {"127.0.0.1", "localhost", "::1"}
@@ -52,6 +58,13 @@ _MIME_MAP = {
 }
 
 
+class MetadataFields(BaseModel):
+    title: str = Field(default="", max_length=200)
+    author: str = Field(default="", max_length=200)
+    copyright: str = Field(default="", max_length=200)
+    comment: str = Field(default="", max_length=400)
+
+
 class ImageJobOptions(BaseModel):
     denoise: Literal["ai", "ns", "telea", "soft", "off"] = "off"
     sigma: float = Field(default=50.0, ge=1.0, le=150.0)
@@ -59,6 +72,7 @@ class ImageJobOptions(BaseModel):
     threshold: float = Field(default=0.25, ge=0.0, le=1.0)
     force: bool = False
     legacy: bool = False
+    metadata: MetadataFields = Field(default_factory=MetadataFields)
 
 
 class VideoJobOptions(BaseModel):
@@ -69,6 +83,7 @@ class VideoJobOptions(BaseModel):
     variant: Literal["auto", "720p-1", "720p-2"] = "auto"
     region: str = ""
     veo_alpha: float | None = Field(default=None, ge=0.05, le=3.0)
+    metadata: MetadataFields = Field(default_factory=MetadataFields)
 
 
 def sanitize_filename(raw: str | None) -> str:
@@ -420,7 +435,7 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
             raise HTTPException(status_code=404, detail="Processed output is not available.")
         media_mime = _MIME_MAP.get(out_path.suffix.lower(), "application/octet-stream")
         stem = Path(filename).stem
-        out_name = f"clearframe_{stem}{out_path.suffix}"
+        out_name = f"geminiclearframe_{stem}{out_path.suffix}"
         if download:
             return FileResponse(
                 path=out_path,
@@ -433,6 +448,45 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
             media_type=media_mime,
             headers={"X-Content-Type-Options": "nosniff"},
         )
+
+    @app.get("/api/jobs/{job_id}/metadata")
+    def job_metadata_route(job_id: str, request: Request) -> dict[str, Any]:
+        paths_info = _manager(request).get_job_paths(job_id)
+        if paths_info is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        _, in_path, out_path, _ = paths_info
+        return {
+            "exiftool_available": shutil.which("exiftool") is not None,
+            "input_metadata": read_media_metadata(in_path),
+            "output_metadata": read_media_metadata(out_path) if out_path else {},
+        }
+
+    @app.post("/api/jobs/{job_id}/metadata")
+    def update_job_metadata_route(
+        job_id: str,
+        payload: MetadataFields,
+        request: Request,
+    ) -> dict[str, Any]:
+        m = _manager(request)
+        paths_info = m.get_job_paths(job_id)
+        if paths_info is None:
+            raise HTTPException(status_code=404, detail="Job not found.")
+        _, _, out_path, media_type = paths_info
+        if out_path is None or not out_path.is_file():
+            raise HTTPException(
+                status_code=409,
+                detail="Processed output must exist before editing output metadata.",
+            )
+        try:
+            changed = apply_custom_metadata(out_path, media_type, payload.model_dump())
+        except EngineError as exc:
+            raise HTTPException(status_code=400, detail=str(exc)) from exc
+        if changed:
+            m.append_event(job_id, "info", "Updated user metadata fields on output copy.", None)
+        return {
+            "updated": changed,
+            "output_metadata": read_media_metadata(out_path),
+        }
 
     @app.post("/api/jobs/{job_id}/retry")
     def retry_job_route(job_id: str, request: Request) -> dict[str, Any]:

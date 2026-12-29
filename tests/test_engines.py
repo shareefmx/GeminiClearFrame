@@ -15,9 +15,11 @@ from clearframe.engines import (
     EngineError,
     _copy_jpeg_app_segments,
     _safe_extract_zip,
+    apply_custom_metadata,
     build_image_command,
     build_video_command,
     install_engine,
+    read_media_metadata,
     resolve_platform_asset,
     run_engine,
 )
@@ -220,3 +222,48 @@ def test_sha256_manifest_consistency() -> None:
     spec = resolve_platform_asset("image", "darwin", "arm64")
     assert len(spec.sha256) == 64
     assert hashlib.sha256(b"x").hexdigest() != spec.sha256
+
+
+def test_apply_custom_metadata_sanitizes_and_writes(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    import shutil
+    import subprocess
+
+    out = tmp_path / "out.jpg"
+    Image.new("RGB", (64, 64), (10, 20, 30)).save(out)
+
+    captured: dict[str, object] = {}
+
+    def _fake_run(cmd, input="", **_kwargs):
+        captured["cmd"] = cmd
+        captured["input"] = input
+        return subprocess.CompletedProcess(cmd, 0, "", "")
+
+    monkeypatch.setattr(shutil, "which", lambda _name: "/usr/bin/exiftool")
+    monkeypatch.setattr(subprocess, "run", _fake_run)
+    ok = apply_custom_metadata(
+        out,
+        "image",
+        {"title": "Sunset\nEdit", "author": "Shareef", "copyright": "© 2026"},
+    )
+    assert ok is True
+    assert captured["cmd"] == ["/usr/bin/exiftool", "-overwrite_original", "-q", "-@", "-"]
+    stdin_text = str(captured["input"])
+    assert "-XMP:Title=Sunset Edit" in stdin_text
+    assert "-EXIF:Artist=Shareef" in stdin_text
+    assert "-EXIF:Copyright=© 2026" in stdin_text
+    assert "\nEdit\n" not in stdin_text
+
+
+def test_real_exiftool_roundtrip_if_available(tmp_path: Path) -> None:
+    import shutil
+
+    if not shutil.which("exiftool"):
+        return
+    out = tmp_path / "real.jpg"
+    Image.new("RGB", (64, 64), (10, 20, 30)).save(out)
+    assert apply_custom_metadata(out, "image", {"author": "Shareef M", "title": "Studio"}) is True
+    meta = read_media_metadata(out)
+    assert meta.get("EXIF:Artist") == "Shareef M"
+    assert meta.get("XMP:Title") == "Studio"

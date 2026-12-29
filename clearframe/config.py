@@ -39,17 +39,17 @@ DEFAULT_SETTINGS: dict[str, object] = {
 
 def get_data_dir() -> Path:
     """Return the OS-native user data folder, never the current working directory."""
-    override = os.environ.get("CLEARFRAME_DATA_DIR")
+    override = os.environ.get("GEMINICLEARFRAME_DATA_DIR") or os.environ.get("CLEARFRAME_DATA_DIR")
     if override:
         base = Path(override).expanduser().resolve()
     elif sys.platform == "darwin":
-        base = Path.home() / "Library" / "Application Support" / "ClearFrame"
+        base = Path.home() / "Library" / "Application Support" / "GeminiClearFrame"
     elif os.name == "nt":
         local_app = os.environ.get("LOCALAPPDATA") or str(Path.home() / "AppData" / "Local")
-        base = Path(local_app) / "ClearFrame"
+        base = Path(local_app) / "GeminiClearFrame"
     else:
         xdg = os.environ.get("XDG_DATA_HOME") or str(Path.home() / ".local" / "share")
-        base = Path(xdg) / "ClearFrame"
+        base = Path(xdg) / "GeminiClearFrame"
 
     base.mkdir(parents=True, exist_ok=True)
     return base
@@ -75,7 +75,7 @@ class AppPaths:
             data_dir=root,
             engines_dir=engines,
             jobs_dir=jobs,
-            db_path=root / "clearframe.db",
+            db_path=root / "geminiclearframe.db",
             settings_path=root / "settings.json",
             pid_path=root / "server.json",
         )

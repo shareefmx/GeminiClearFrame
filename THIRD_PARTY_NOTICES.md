@@ -1,6 +1,6 @@
 # Third-Party Notices
 
-ClearFrame executes external, unmodified release binaries as isolated subprocesses for visible corner watermark removal and does not claim those underlying algorithms as original work.
+GeminiClearFrame executes external, unmodified release binaries as isolated subprocesses for visible corner watermark removal and does not claim those underlying algorithms as original work.
 
 ---
 
