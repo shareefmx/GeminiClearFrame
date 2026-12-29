@@ -5,90 +5,76 @@ export function HelpPage() {
     <>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Help</h1>
+          <h1 className="page-title">Help &amp; Documentation</h1>
           <p className="page-description">
-            How provenance inspection works, verdict definitions, privacy cleanup, and detection limits.
+            How MediaLens inspects media, verifies provenance, protects privacy, and credits reference architectures.
           </p>
         </div>
       </div>
 
       <div className="two-col-grid">
-        <Card title="How Media Inspection Works">
+        <Card title="How MediaLens Works">
           <p style={{ marginTop: 0 }}>
             Every uploaded file is validated by content magic bytes, hashed with SHA-256, and scanned
-            locally through C2PA manifest verification, ExifTool (EXIF/IPTC/XMP), PNG chunk decoding,
-            <code>ffprobe</code> video container inspection, and read-only bottom-right visible
-            watermark template matching.
+            locally through C2PA Content Credentials verification, ExifTool (EXIF/IPTC/XMP/ICC), PNG
+            text chunk decoding, <code>ffprobe</code> video stream analysis, and read-only 3-stage
+            bottom-right watermark detection.
           </p>
           <p style={{ marginBottom: 0, color: 'var(--muted)' }}>
-            No media leaves your machine and original files are never modified.
+            No media leaves your machine and original uploads are never modified.
           </p>
         </Card>
 
-        <Card title="Why No Markers Does Not Mean Human-Made">
+        <Card title="Honest AI Detection Limits">
           <div className="honest-notice">
             No AI markers found. This does not prove that the file is not AI-generated.
           </div>
           <p style={{ marginBottom: 0, color: 'var(--muted)' }}>
-            Social platforms, messaging apps, screenshots, and re-encoding commonly strip metadata
-            and C2PA manifests, and many generators embed no standard provenance tags.
+            MediaLens never runs opaque pixel classifiers or fabricates confidence scores. Invisible
+            watermarks such as SynthID cannot be verified locally without proprietary keys.
           </p>
         </Card>
 
-        <Card title="C2PA vs. EXIF / XMP / IPTC">
+        <Card title="allenk/GeminiWatermarkTool (MIT License)">
           <p style={{ marginTop: 0 }}>
-            <strong>C2PA (Content Credentials):</strong> Cryptographically signed assertions linking a
-            file&apos;s hash to its creator or editing actions. Valid C2PA evidence is shown as{' '}
-            <strong>Signed</strong>. If bytes or signatures are altered, ProvLog reports{' '}
-            <strong>Could not verify</strong>.
+            <code>GeminiWatermarkTool</code> (Copyright 2024 AllenK) uses three-stage NCC detection
+            (Spatial NCC, Gradient NCC, Variance Analysis) across V2 (Gemini 3.5+) and V1 (Legacy)
+            corner profiles.
           </p>
-          <p style={{ marginBottom: 0 }}>
-            <strong>EXIF, XMP, IPTC, PNG chunks, &amp; container tags:</strong> Standard metadata
-            fields such as IPTC <code>DigitalSourceType</code> or generator parameters. These are{' '}
-            <strong>Unsigned</strong>—anyone can edit, forge, or remove them.
+          <p style={{ marginBottom: 0, color: 'var(--muted)' }}>
+            MediaLens adapts the read-only three-stage detection pipeline and strictly preserves
+            visible and invisible attribution watermarks.
           </p>
         </Card>
 
-        <Card title="Verdict Meanings">
-          <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 6 }}>
-            <li>
-              <strong>Could not verify:</strong> C2PA manifest is present, but validation failed or
-              tampering was detected. Claims found are still displayed.
-            </li>
-            <li>
-              <strong>AI generated:</strong> C2PA or IPTC <code>trainedAlgorithmicMedia</code>, PNG
-              generator parameters, or explicit AI generator tags.
-            </li>
-            <li>
-              <strong>AI edited:</strong> <code>compositeWithTrainedAlgorithmicMedia</code> or signed
-              AI editing actions.
-            </li>
-            <li>
-              <strong>Likely AI generated (visible watermark):</strong> Unsigned bottom-right
-              template match for Gemini or Veo when stronger provenance is absent.
-            </li>
-            <li>
-              <strong>No AI markers found:</strong> No supported markers detected; never a guarantee of
-              human origin.
-            </li>
-          </ul>
+        <Card title="allenk/VeoWatermarkRemover">
+          <p style={{ marginTop: 0 }}>
+            <code>VeoWatermarkRemover</code> distributes binary releases using a 12-frame
+            multi-frame detection probe and smart bottom-right search across MP4 timelines.
+          </p>
+          <p style={{ marginBottom: 0, color: 'var(--muted)' }}>
+            MediaLens implements a compatible read-only 12-frame FFmpeg + OpenCV probe in{' '}
+            <code>video_adapter.py</code> without modifying video frames or stripping SynthID.
+          </p>
         </Card>
 
-        <Card title="How Privacy Cleanup Works">
+        <Card title="Privacy Cleanup Guarantees">
           <p style={{ margin: 0 }}>
-            Cleanup writes a brand-new copy and strips only an explicit allowlist of GPS coordinates,
-            camera/device serial numbers, and owner name/contact tags. Files with any C2PA manifest
-            are rejected with <code>409 Conflict</code> because modifying a C2PA file invalidates its
-            signature. After stripping, ProvLog re-reads both files and deletes the copy if any
-            AI provenance differs.
+            Privacy Cleanup removes only allowlisted GPS coordinates, device/camera serials, owner
+            name/contact info, and non-AI personal comments into a separate copy. Any file carrying
+            a C2PA manifest is rejected with <code>409 Conflict</code>, and outputs failing
+            re-read provenance verification are deleted automatically.
           </p>
         </Card>
 
-        <Card title="Detection Limitations">
-          <p style={{ margin: 0, color: 'var(--muted)' }}>
-            ProvLog does not attempt statistical AI pixel classifiers (which suffer high false
-            positives) and does not detect or remove invisible watermarks such as SynthID.
-          </p>
+        <Card title="Verdict Definitions">
+          <ul style={{ margin: 0, paddingLeft: 18, display: 'grid', gap: 6 }}>
+            <li><strong>AI generated:</strong> Valid C2PA or IPTC <code>trainedAlgorithmicMedia</code>, PNG generator params, or explicit AI tags.</li>
+            <li><strong>AI edited:</strong> <code>compositeWithTrainedAlgorithmicMedia</code> or signed AI editing actions.</li>
+            <li><strong>Likely AI generated:</strong> Unsigned visible Gemini/Veo corner watermark only.</li>
+            <li><strong>Could not verify:</strong> C2PA manifest present, but signature/hash validation failed.</li>
+            <li><strong>No AI markers found:</strong> No supported markers detected; not proof of human origin.</li>
+          </ul>
         </Card>
       </div>
     </>

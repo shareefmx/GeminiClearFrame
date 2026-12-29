@@ -12,6 +12,7 @@ const BASE_JOB: JobDetail = {
   size: 4096,
   sha256: 'a'.repeat(64),
   status: 'completed',
+  operation: 'inspect',
   verdict: 'no_markers_found',
   explanation: 'No AI markers found. This does not prove that the file is not AI-generated.',
   created_at: '2026-12-29T08:00:00Z',
@@ -25,7 +26,9 @@ const BASE_JOB: JobDetail = {
     untrusted_signing_credential: false,
   },
   metadata: {},
+  technical: {},
   watermark: null,
+  frames: [],
   has_output: false,
   error_message: null,
 };

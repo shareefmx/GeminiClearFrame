@@ -1,6 +1,26 @@
 import { useQuery } from '@tanstack/react-query';
-import { Bot, CheckCircle2, FileCheck2, HardDrive, Sparkles } from 'lucide-react';
+import {
+  Bot,
+  Eraser,
+  Eye,
+  FileCheck2,
+  Film,
+  HardDrive,
+  Image as ImageIcon,
+  ShieldCheck,
+} from 'lucide-react';
 import { Link } from 'react-router-dom';
+import {
+  Area,
+  AreaChart,
+  Bar,
+  BarChart,
+  CartesianGrid,
+  ResponsiveContainer,
+  Tooltip,
+  XAxis,
+  YAxis,
+} from 'recharts';
 import { Button } from '../components/Button';
 import { Card } from '../components/Card';
 import { StatCard } from '../components/StatCard';
@@ -21,59 +41,128 @@ export function OverviewPage() {
 
   const historyQuery = useQuery({
     queryKey: ['history', 'overview'],
-    queryFn: () => fetchHistory({ page: 1, page_size: 5 }),
+    queryFn: () => fetchHistory({ page: 1, page_size: 6 }),
   });
 
   const health = healthQuery.data;
   const stats = historyQuery.data?.stats;
   const recentJobs = historyQuery.data?.items ?? [];
-  const recentActivity = historyQuery.data?.recent_activity ?? [];
+  const fileTypes = historyQuery.data?.file_types ?? [];
+  const dailyActivity = historyQuery.data?.daily_activity ?? [];
+
+  const aiIndicatorCount =
+    (stats?.ai_generated ?? 0) +
+    (stats?.ai_edited ?? 0) +
+    (stats?.likely_ai_generated ?? 0);
 
   return (
     <>
       <div className="page-header">
         <div>
-          <h1 className="page-title">Overview</h1>
+          <h1 className="page-title">MediaLens Overview</h1>
           <p className="page-description">
-            Inspect images and videos for AI provenance markers and strip selected personal metadata safely.
+            Understand Your Media. Protect Your Privacy. Preserve Its Provenance.
           </p>
         </div>
-        <Link to="/inspect">
-          <Button variant="primary">Inspect media</Button>
-        </Link>
+        <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+          <Link to="/image-analyzer">
+            <Button variant="primary">Image Analyzer</Button>
+          </Link>
+          <Link to="/video-analyzer">
+            <Button>Video Analyzer</Button>
+          </Link>
+        </div>
       </div>
 
       <div className="stat-grid">
         <StatCard
-          label="Files inspected"
+          label="Total files analyzed"
           value={stats?.total_inspected ?? 0}
-          note="Persisted in local SQLite database"
+          note={`${stats?.images_analyzed ?? 0} images · ${stats?.videos_analyzed ?? 0} videos`}
           icon={<FileCheck2 size={16} aria-hidden="true" />}
         />
         <StatCard
-          label="AI generated"
-          value={stats?.ai_generated ?? 0}
-          note="C2PA, IPTC, or PNG parameters"
+          label="Images / Videos"
+          value={`${stats?.images_analyzed ?? 0} / ${stats?.videos_analyzed ?? 0}`}
+          note="Analyzed locally in SQLite"
+          icon={
+            <span style={{ display: 'inline-flex', gap: 4 }}>
+              <ImageIcon size={15} aria-hidden="true" />
+              <Film size={15} aria-hidden="true" />
+            </span>
+          }
+        />
+        <StatCard
+          label="AI indicators & watermarks"
+          value={aiIndicatorCount}
+          note={`${stats?.visible_watermarks ?? 0} visible watermark(s)`}
           icon={<Bot size={16} aria-hidden="true" />}
         />
         <StatCard
-          label="AI edited"
-          value={stats?.ai_edited ?? 0}
-          note="Composite or signed AI actions"
-          icon={<Sparkles size={16} aria-hidden="true" />}
-        />
-        <StatCard
-          label="No markers found"
-          value={stats?.no_markers_found ?? 0}
-          note="Not proof of human creation"
-          icon={<CheckCircle2 size={16} aria-hidden="true" />}
+          label="C2PA & Cleanups"
+          value={`${stats?.c2pa_credentials ?? 0} / ${stats?.cleanups_completed ?? 0}`}
+          note="C2PA files · Verified privacy cleanups"
+          icon={
+            <span style={{ display: 'inline-flex', gap: 4 }}>
+              <ShieldCheck size={15} aria-hidden="true" />
+              <Eraser size={15} aria-hidden="true" />
+            </span>
+          }
         />
       </div>
 
       <div className="two-col-grid">
+        <Card title="File Type Distribution" subtitle="Analyzed media formats from SQLite">
+          {fileTypes.length === 0 ? (
+            <p style={{ margin: 0, color: 'var(--muted)' }}>
+              No media analyzed yet. Upload images or videos to populate format distribution.
+            </p>
+          ) : (
+            <div style={{ width: '100%', height: 220 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <BarChart data={fileTypes}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="format" stroke="var(--muted)" fontSize={12} />
+                  <YAxis allowDecimals={false} stroke="var(--muted)" fontSize={12} />
+                  <Tooltip />
+                  <Bar dataKey="count" fill="var(--accent)" radius={[6, 6, 0, 0]} />
+                </BarChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </Card>
+
+        <Card title="Daily Processing Activity" subtitle="Inspections recorded per day">
+          {dailyActivity.length === 0 ? (
+            <p style={{ margin: 0, color: 'var(--muted)' }}>
+              No daily processing records yet.
+            </p>
+          ) : (
+            <div style={{ width: '100%', height: 220 }}>
+              <ResponsiveContainer width="100%" height="100%">
+                <AreaChart data={dailyActivity}>
+                  <CartesianGrid strokeDasharray="3 3" stroke="var(--border)" />
+                  <XAxis dataKey="date" stroke="var(--muted)" fontSize={12} />
+                  <YAxis allowDecimals={false} stroke="var(--muted)" fontSize={12} />
+                  <Tooltip />
+                  <Area
+                    type="monotone"
+                    dataKey="count"
+                    stroke="var(--accent)"
+                    fill="var(--accent-soft)"
+                    strokeWidth={2}
+                  />
+                </AreaChart>
+              </ResponsiveContainer>
+            </div>
+          )}
+        </Card>
+      </div>
+
+      <div className="two-col-grid">
         <Card
-          title="Recent Inspections"
-          subtitle="Latest uploaded media jobs"
+          title="Recent Activity"
+          subtitle="Latest inspections, durations, and verdicts"
           actions={
             <Link to="/history">
               <Button>View all</Button>
@@ -84,66 +173,54 @@ export function OverviewPage() {
             <p style={{ margin: 0, color: 'var(--muted)' }}>Loading recent jobs...</p>
           ) : recentJobs.length === 0 ? (
             <p style={{ margin: 0, color: 'var(--muted)' }}>
-              No inspections yet. Upload an image or video on the Inspect page.
+              No inspections yet. Start with Image Analyzer or Video Analyzer.
             </p>
           ) : (
             <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 10 }}>
-              {recentJobs.map((job) => (
-                <li
-                  key={job.id}
-                  style={{
-                    display: 'flex',
-                    alignItems: 'center',
-                    justifyContent: 'space-between',
-                    gap: 10,
-                    paddingBottom: 8,
-                    borderBottom: '1px solid var(--border)',
-                    flexWrap: 'wrap',
-                  }}
-                >
-                  <div style={{ minWidth: 0 }}>
-                    <Link
-                      to={`/inspect?jobId=${encodeURIComponent(job.id)}`}
-                      style={{ fontWeight: 600, color: 'var(--accent)' }}
-                    >
-                      {job.filename}
-                    </Link>
-                    <div className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
-                      {job.sha256.slice(0, 14)}… · {formatBytes(job.size)}
+              {recentJobs.map((job) => {
+                const targetRoute = job.mime.startsWith('video/')
+                  ? `/video-analyzer?jobId=${encodeURIComponent(job.id)}`
+                  : `/image-analyzer?jobId=${encodeURIComponent(job.id)}`;
+                return (
+                  <li
+                    key={job.id}
+                    style={{
+                      display: 'flex',
+                      alignItems: 'center',
+                      justifyContent: 'space-between',
+                      gap: 10,
+                      paddingBottom: 8,
+                      borderBottom: '1px solid var(--border)',
+                      flexWrap: 'wrap',
+                    }}
+                  >
+                    <div style={{ minWidth: 0 }}>
+                      <Link
+                        to={targetRoute}
+                        style={{ fontWeight: 600, color: 'var(--accent)' }}
+                      >
+                        {job.filename}
+                      </Link>
+                      <div className="mono" style={{ fontSize: 11.5, color: 'var(--muted)' }}>
+                        {job.operation} · {formatBytes(job.size)}
+                        {job.duration_ms != null ? ` · ${job.duration_ms} ms` : ''}
+                        {job.watermark_detected ? ' · watermark' : ''}
+                      </div>
                     </div>
-                  </div>
-                  {job.verdict ? (
-                    <VerdictBadge verdict={job.verdict} />
-                  ) : (
-                    <span className="badge badge-neutral">{job.status}</span>
-                  )}
-                </li>
-              ))}
+                    {job.verdict ? (
+                      <VerdictBadge verdict={job.verdict} />
+                    ) : (
+                      <span className="badge badge-neutral">{job.status}</span>
+                    )}
+                  </li>
+                );
+              })}
             </ul>
           )}
         </Card>
 
-        <Card title="Latest Processing Activity" subtitle="Real backend pipeline events">
-          {recentActivity.length === 0 ? (
-            <p style={{ margin: 0, color: 'var(--muted)' }}>No processing events recorded yet.</p>
-          ) : (
-            <ul style={{ listStyle: 'none', margin: 0, padding: 0, display: 'grid', gap: 8 }}>
-              {recentActivity.slice(0, 6).map((act, idx) => (
-                <li key={`${act.job_id}-${idx}`} style={{ fontSize: 12.5 }}>
-                  <span className="mono" style={{ fontWeight: 600 }}>
-                    {act.filename}
-                  </span>{' '}
-                  <span style={{ color: 'var(--muted)' }}>({act.step}):</span> {act.message}
-                </li>
-              ))}
-            </ul>
-          )}
-        </Card>
-      </div>
-
-      <div className="two-col-grid">
-        <Card title="Engine Health & Storage" subtitle="Live local binary checks">
-          {healthQuery.isLoading && <p>Checking C2PA, ExifTool, and ffprobe...</p>}
+        <Card title="System Status" subtitle="Real local binary, engine, and storage health">
+          {healthQuery.isLoading && <p>Checking MediaLens engines...</p>}
           {healthQuery.isError && (
             <p className="honest-notice">
               Unable to reach backend `/api/health`. Start the FastAPI server on port 8000.
@@ -152,7 +229,7 @@ export function OverviewPage() {
           {health && (
             <div style={{ display: 'grid', gap: 8, fontSize: 13 }}>
               <div>
-                <strong>C2PA:</strong>{' '}
+                <strong>C2PA Engine:</strong>{' '}
                 <span className="mono">
                   {health.c2pa.available ? `v${health.c2pa.version ?? 'ready'}` : health.c2pa.detail}
                 </span>
@@ -166,33 +243,42 @@ export function OverviewPage() {
                 </span>
               </div>
               <div>
-                <strong>ffprobe:</strong>{' '}
+                <strong>FFmpeg / ffprobe:</strong>{' '}
                 <span className="mono">
-                  {health.ffprobe.available ? health.ffprobe.version : health.ffprobe.detail}
+                  {health.ffprobe.available && health.ffmpeg?.available
+                    ? 'ready'
+                    : health.ffprobe.detail ?? 'unavailable'}
                 </span>
+              </div>
+              <div>
+                <strong>Image Engine:</strong>{' '}
+                <span className="mono">
+                  {health.image_engine?.detail ?? '3-stage OpenCV NCC ready'}
+                </span>
+              </div>
+              <div>
+                <strong>Video Engine:</strong>{' '}
+                <span className="mono">
+                  {health.video_engine?.detail ?? '12-frame FFmpeg probe ready'}
+                </span>
+              </div>
+              <div>
+                <strong>Compute / GPU:</strong>{' '}
+                <span className="mono">{health.gpu?.detail ?? 'CPU fallback active'}</span>
               </div>
               <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
                 <HardDrive size={14} aria-hidden="true" />
                 <span>
                   Uploads: <span className="mono">{formatBytes(health.storage.uploads_bytes)}</span> ·
-                  Cleaned outputs:{' '}
-                  <span className="mono">{formatBytes(health.storage.outputs_bytes)}</span> ·
+                  Outputs: <span className="mono">{formatBytes(health.storage.outputs_bytes)}</span> ·
                   Retention: <span className="mono">{health.storage.retained_hours}h</span>
                 </span>
               </div>
             </div>
           )}
-        </Card>
-
-        <Card title="Provenance Policy" subtitle="Core guarantees">
-          <div style={{ display: 'grid', gap: 10 }}>
-            <div className="honest-notice">
-              No AI markers found. This does not prove that the file is not AI-generated.
-            </div>
-            <p style={{ margin: 0, color: 'var(--muted)' }}>
-              ProvLog never modifies original uploads and never strips C2PA, IPTC{' '}
-              <code>DigitalSourceType</code>, AI XMP/EXIF/container tags, or visible/invisible watermarks.
-            </p>
+          <div className="honest-notice" style={{ marginTop: 12 }}>
+            <Eye size={14} style={{ verticalAlign: 'middle', marginRight: 6 }} aria-hidden="true" />
+            No AI markers found. This does not prove that the file is not AI-generated.
           </div>
         </Card>
       </div>

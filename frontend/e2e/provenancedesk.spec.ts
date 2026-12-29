@@ -10,9 +10,10 @@ const pythonBin = fs.existsSync(path.resolve(currentDir, '../../.venv/bin/python
   ? path.resolve(currentDir, '../../.venv/bin/python')
   : 'python3';
 
-function makeFixtures(tmpDir: string): { aiPng: string; camJpg: string } {
+function makeFixtures(tmpDir: string): { aiPng: string; camJpg: string; sampleMp4: string } {
   const aiPng = path.join(tmpDir, 'e2e_a1111.png');
   const camJpg = path.join(tmpDir, 'e2e_camera_gps.jpg');
+  const sampleMp4 = path.join(tmpDir, 'e2e_clip.mp4');
 
   execFileSync(pythonBin, [
     '-c',
@@ -35,48 +36,67 @@ Image.new("RGB", (80, 80), (140, 110, 70)).save(${JSON.stringify(camJpg)}, "JPEG
     camJpg,
   ]);
 
-  return { aiPng, camJpg };
+  execFileSync('ffmpeg', [
+    '-y',
+    '-f',
+    'lavfi',
+    '-i',
+    'color=c=navy:s=160x120:d=1',
+    '-pix_fmt',
+    'yuv420p',
+    sampleMp4,
+  ]);
+
+  return { aiPng, camJpg, sampleMp4 };
 }
 
-test.describe('ProvLog E2E workflows', () => {
+test.describe('MediaLens E2E workflows', () => {
   let tmpDir: string;
   let aiPng: string;
   let camJpg: string;
+  let sampleMp4: string;
 
   test.beforeAll(() => {
-    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'provlog-e2e-'));
-    ({ aiPng, camJpg } = makeFixtures(tmpDir));
+    tmpDir = fs.mkdtempSync(path.join(os.tmpdir(), 'medialens-e2e-'));
+    ({ aiPng, camJpg, sampleMp4 } = makeFixtures(tmpDir));
   });
 
   test.afterAll(() => {
     fs.rmSync(tmpDir, { recursive: true, force: true });
   });
 
-  test('Upload -> Inspect -> View evidence -> View report -> History search & delete', async ({
+  test('Image Analyzer -> AI Detection -> Metadata CSV/JSON -> History -> Live Logs', async ({
     page,
     request,
   }) => {
     await page.goto('/');
     await expect(page.getByText('All engines ready')).toBeVisible({ timeout: 15_000 });
+    await expect(page.getByRole('heading', { name: 'MediaLens Overview' })).toBeVisible();
 
-    await page.getByRole('link', { name: 'Inspect', exact: true }).click();
-    const fileInput = page.getByLabel('Select media file to inspect');
-    await fileInput.setInputFiles(aiPng);
+    await page
+      .getByLabel('Main navigation')
+      .getByRole('link', { name: 'Image Analyzer', exact: true })
+      .click();
+    await page.getByLabel('Select media file to inspect').setInputFiles(aiPng);
 
     await expect(page.getByText('AI generated', { exact: true })).toBeVisible({ timeout: 15_000 });
-    await expect(page.getByText('Unsigned (editable by anyone)')).toBeVisible();
-    await expect(page.getByLabel('Live processing log')).toBeVisible();
+    await expect(page.getByText(/64 × 64 \(1:1\)/)).toBeVisible();
 
     const url = new URL(page.url());
     const jobId = url.searchParams.get('jobId');
     expect(jobId).toBeTruthy();
 
-    const reportResp = await request.get(`/api/jobs/${jobId}/report`);
-    expect(reportResp.ok()).toBe(true);
-    const reportJson = await reportResp.json();
-    expect(reportJson.verdict).toBe('ai_generated');
+    await page.goto(`/metadata?jobId=${jobId}`);
+    await expect(page.getByRole('link', { name: 'Export CSV' })).toBeVisible();
+    const csvResp = await request.get(`/api/jobs/${jobId}/report?format=csv`);
+    expect(csvResp.ok()).toBe(true);
 
-    await page.getByRole('link', { name: 'History', exact: true }).click();
+    await page.getByRole('link', { name: 'Live Logs', exact: true }).click();
+    await expect(page.getByText(/MediaLens inspection pipeline started/i).first()).toBeVisible({
+      timeout: 10_000,
+    });
+
+    await page.getByRole('link', { name: 'Processing History', exact: true }).click();
     await page.getByLabel('Search filename or SHA-256').fill('e2e_a1111');
     await expect(page.getByRole('link', { name: 'e2e_a1111.png', exact: true })).toBeVisible();
 
@@ -86,34 +106,29 @@ test.describe('ProvLog E2E workflows', () => {
     await expect(page.getByRole('link', { name: 'e2e_a1111.png', exact: true })).not.toBeVisible();
   });
 
-  test('Upload camera GPS -> Inspect -> Cleanup -> Verify -> Download', async ({
-    page,
-    request,
-  }) => {
-    await page.goto('/inspect');
-    const fileInput = page.getByLabel('Select media file to inspect');
-    await fileInput.setInputFiles(camJpg);
+  test('Video Analyzer timeline & Privacy Cleanup workflow', async ({ page, request }) => {
+    await page.goto('/video-analyzer');
+    await page.getByLabel('Select media file to inspect').setInputFiles(sampleMp4);
+    await expect(page.getByText(/Sampled Timeline/i)).toBeVisible({ timeout: 20_000 });
 
-    await expect(page.getByText('No AI markers found', { exact: true })).toBeVisible({
-      timeout: 15_000,
-    });
-    await expect(
-      page
-        .getByText(/No AI markers found\. This does not prove that the file is not AI-generated\./i)
-        .first(),
-    ).toBeVisible();
+    await page.getByRole('link', { name: 'Privacy Cleanup', exact: true }).click();
+    await page.getByLabel('Select media file to inspect').setInputFiles(camJpg);
 
+    await expect(page.getByText('GPS:GPSLatitude', { exact: true })).toBeVisible({ timeout: 15_000 });
     await page.getByRole('button', { name: 'Clean selected metadata' }).click();
-    await expect(page.getByRole('dialog', { name: 'Confirm privacy cleanup' })).toBeVisible();
     await page.getByRole('button', { name: 'Run verified cleanup' }).click();
 
     await expect(page.getByText(/Verified copy created/i)).toBeVisible({ timeout: 15_000 });
     const dlLink = page.getByRole('link', { name: 'Download cleaned file' });
-    await expect(dlLink).toBeVisible();
-
     const href = await dlLink.getAttribute('href');
     expect(href).toBeTruthy();
     const dlResp = await request.get(href!);
     expect(dlResp.status()).toBe(200);
+  });
+
+  test('Batch Processing multi-file upload', async ({ page }) => {
+    await page.goto('/batch');
+    await page.getByLabel('Select media file to inspect').setInputFiles([aiPng, camJpg]);
+    await expect(page.getByText(/2\/2 completed/i)).toBeVisible({ timeout: 20_000 });
   });
 });

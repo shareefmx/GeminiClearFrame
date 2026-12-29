@@ -12,6 +12,11 @@ const CATEGORY_OPTIONS: { id: CleanCategory; label: string; detail: string }[] =
   { id: 'gps', label: 'GPS coordinates', detail: 'Latitude, longitude, altitude, timestamps' },
   { id: 'serial', label: 'Device & camera serials', detail: 'Body, camera, and lens serial numbers' },
   { id: 'owner', label: 'Owner name & contact', detail: 'Artist, author, owner, copyright, contact' },
+  {
+    id: 'comments',
+    label: 'Personal comments',
+    detail: 'Non-AI descriptions & user comments (AI tags rejected)',
+  },
 ];
 
 export function CleanupPanel({ job }: { job: JobDetail | null }) {

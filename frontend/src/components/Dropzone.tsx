@@ -4,24 +4,30 @@ import { Button } from './Button';
 
 interface DropzoneProps {
   onFileSelected: (file: File) => void;
+  onMultipleSelected?: (files: File[]) => void;
+  multiple?: boolean;
+  accept?: string;
+  subtitle?: string;
   disabled?: boolean;
-  maxImageMb?: number;
-  maxVideoMb?: number;
 }
 
 export function Dropzone({
   onFileSelected,
+  onMultipleSelected,
+  multiple = false,
+  accept = '.jpg,.jpeg,.png,.webp,.tiff,.tif,.bmp,.heic,.mp4,.mov,.mkv,.webm,.avi',
+  subtitle = 'JPG, PNG, WebP, TIFF, BMP (≤ 25 MB) · MP4, MOV, MKV, WEBM, AVI (≤ 500 MB)',
   disabled = false,
-  maxImageMb = 25,
-  maxVideoMb = 500,
 }: DropzoneProps) {
   const inputRef = useRef<HTMLInputElement>(null);
   const [dragging, setDragging] = useState(false);
 
   const handleFiles = (files: FileList | null) => {
-    const file = files?.[0];
-    if (file && !disabled) {
-      onFileSelected(file);
+    if (!files || files.length === 0 || disabled) return;
+    if (multiple && onMultipleSelected) {
+      onMultipleSelected(Array.from(files));
+    } else if (files[0]) {
+      onFileSelected(files[0]);
     }
   };
 
@@ -58,7 +64,8 @@ export function Dropzone({
       <input
         ref={inputRef}
         type="file"
-        accept=".jpg,.jpeg,.png,.webp,.mp4,.mov,image/jpeg,image/png,image/webp,video/mp4,video/quicktime"
+        accept={accept}
+        multiple={multiple}
         onChange={onChange}
         disabled={disabled}
         aria-label="Select media file to inspect"
@@ -66,17 +73,17 @@ export function Dropzone({
       />
       <UploadCloud size={28} color="var(--accent)" aria-hidden="true" />
       <div>
-        <div style={{ fontWeight: 600 }}>Drop media file here</div>
-        <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>
-          JPG, PNG, WebP (up to {maxImageMb} MB) · MP4, MOV (up to {maxVideoMb} MB)
+        <div style={{ fontWeight: 600 }}>
+          {multiple ? 'Drop media files here' : 'Drop media file here'}
         </div>
+        <div style={{ fontSize: 12.5, color: 'var(--muted)' }}>{subtitle}</div>
       </div>
       <Button
         variant="primary"
         disabled={disabled}
         onClick={() => inputRef.current?.click()}
       >
-        Choose file
+        {multiple ? 'Choose files' : 'Choose file'}
       </Button>
     </div>
   );
