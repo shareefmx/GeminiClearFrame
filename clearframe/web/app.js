@@ -444,9 +444,50 @@
     return null;
   }
 
+  const RESOLUTION_OPTIONS = {
+    image: [
+      ['original', 'Original'],
+      ['1k', '1K (1024px)'],
+      ['2k', '2K (2048px)'],
+      ['4k', '4K (4096px)'],
+    ],
+    video: [
+      ['original', 'Original'],
+      ['480p', '480p'],
+      ['720p', '720p'],
+      ['1080p', '1080p'],
+      ['2160p', '2160p 4K'],
+    ],
+  };
+
+  function renderResolutionPills(mediaType) {
+    const label = $('opt-edit-res-label');
+    if (label) {
+      label.textContent = mediaType === 'video' ? 'Target resolution' : 'Image resolution';
+    }
+    const group = $('opt-edit-res-group');
+    if (!group) return;
+    const choices = RESOLUTION_OPTIONS[mediaType] || RESOLUTION_OPTIONS.image;
+    if (!choices.some(([val]) => val === state.editResolution)) {
+      state.editResolution = 'original';
+    }
+    group.innerHTML = '';
+    for (const [val, text] of choices) {
+      const btn = el('button', {
+        className: `seg-pill ${state.editResolution === val ? 'active' : ''}`.trim(),
+        type: 'button',
+        'data-res': val,
+        textContent: text,
+        onClick: () => setEditResolution(val),
+      });
+      group.appendChild(btn);
+    }
+  }
+
   function syncEditMediaUI(mediaType) {
     $('ws-image-opts').classList.toggle('hidden', mediaType !== 'image');
     $('ws-video-opts').classList.toggle('hidden', mediaType !== 'video');
+    renderResolutionPills(mediaType);
   }
 
   function setJobMode(mode) {
@@ -782,7 +823,7 @@
       btns.appendChild(el('button', {
         className: 'btn btn-ghost',
         type: 'button',
-        textContent: 'Change resolution (480p–2160p)',
+        textContent: job.media_type === 'video' ? 'Change resolution (480p–2160p)' : 'Change resolution (1K–4K)',
         onClick: () => startEnhanceFromJob(job),
       }));
     }
@@ -817,7 +858,9 @@
     $('ws-selected-meta').textContent = `${formatMediaType(job.media_type)} · ${job.has_output ? 'Using cleaned output' : 'Using original input'}`;
     syncEditMediaUI(job.media_type);
     setJobMode('edit');
-    if (state.editResolution === 'original') setEditResolution('1080p');
+    if (state.editResolution === 'original') {
+      setEditResolution(job.media_type === 'video' ? '1080p' : '2k');
+    }
     updateWorkspacePrimaryButtons();
     window.scrollTo({ top: 0, behavior: 'smooth' });
   }

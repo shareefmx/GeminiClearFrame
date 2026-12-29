@@ -23,6 +23,12 @@ RESOLUTION_SHORT_EDGE: dict[str, int] = {
     "2160p": 2160,
 }
 
+RESOLUTION_LONG_EDGE: dict[str, int] = {
+    "1k": 1024,
+    "2k": 2048,
+    "4k": 4096,
+}
+
 ASPECT_RATIOS: dict[str, tuple[int, int]] = {
     "16:9": (16, 9),
     "9:16": (9, 16),
@@ -180,11 +186,17 @@ def compute_target_size(
     resolution: str,
     ensure_even: bool = False,
 ) -> tuple[int, int]:
-    """Compute output dimensions preserving aspect ratio for 480p/720p/1080p/2160p."""
+    """Compute output dimensions preserving aspect ratio for 480p-2160p and 1K-4K presets."""
     res_key = str(resolution or "original").lower()
-    if res_key not in RESOLUTION_SHORT_EDGE:
-        new_w, new_h = width, height
-    else:
+    if res_key in RESOLUTION_LONG_EDGE:
+        target_long = RESOLUTION_LONG_EDGE[res_key]
+        if width >= height:
+            new_w = target_long
+            new_h = max(2, round(height * (target_long / width)))
+        else:
+            new_h = target_long
+            new_w = max(2, round(width * (target_long / height)))
+    elif res_key in RESOLUTION_SHORT_EDGE:
         target_short = RESOLUTION_SHORT_EDGE[res_key]
         if width >= height:
             new_h = target_short
@@ -192,6 +204,8 @@ def compute_target_size(
         else:
             new_w = target_short
             new_h = max(2, round(height * (target_short / width)))
+    else:
+        new_w, new_h = width, height
 
     if ensure_even:
         new_w = max(2, ((new_w + 1) // 2) * 2)
@@ -521,7 +535,13 @@ def build_ffmpeg_edit_command(
     elif clarity_cfg.denoise == "medium":
         vfilters.append("hqdn3d=3.0:2.5:6:6")
 
-    if resolution in RESOLUTION_SHORT_EDGE:
+    if resolution in RESOLUTION_LONG_EDGE:
+        target = RESOLUTION_LONG_EDGE[resolution]
+        vfilters.append(
+            f"scale='if(gte(iw,ih),{target},trunc((iw*{target}/ih+1)/2)*2)':"
+            f"'if(gte(iw,ih),trunc((ih*{target}/iw+1)/2)*2,{target})':flags=lanczos"
+        )
+    elif resolution in RESOLUTION_SHORT_EDGE:
         target = RESOLUTION_SHORT_EDGE[resolution]
         vfilters.append(
             f"scale='if(gte(iw,ih),trunc((iw*{target}/ih+1)/2)*2,{target})':"

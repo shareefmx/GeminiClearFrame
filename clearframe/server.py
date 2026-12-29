@@ -71,7 +71,7 @@ class MetadataFields(BaseModel):
 
 
 class EditOptions(BaseModel):
-    resolution: Literal["original", "480p", "720p", "1080p", "2160p"] = "original"
+    resolution: Literal["original", "480p", "720p", "1080p", "2160p", "1k", "2k", "4k"] = "original"
     clarity_preset: Literal["off", "natural", "crisp", "ultra", "custom"] = "off"
     clarity: float = Field(default=0.0, ge=0.0, le=2.0)
     sharpness: float = Field(default=1.0, ge=0.5, le=2.5)
