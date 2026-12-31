@@ -146,7 +146,7 @@
           <section id="page-workspace" class="page">
             <div class="page-head">
               <p class="page-desc">
-                Upload a file, monitor the active queue, inspect the before/after comparison, and configure output resolution in the side panel.
+                Remove visible corner watermarks and enhance clarity, resolution, framing, or output format without overwriting originals.
               </p>
             </div>
 
@@ -205,8 +205,8 @@
 
                   <div class="mode-tabs" role="tablist" aria-label="Processing mode">
                     <button class="mode-tab active" data-mode="watermark" type="button">Watermark</button>
-                    <button class="mode-tab" data-mode="watermark_and_edit" type="button">Clean + scale</button>
-                    <button class="mode-tab" data-mode="edit" type="button">Scale only</button>
+                    <button class="mode-tab" data-mode="watermark_and_edit" type="button">Clean + enhance</button>
+                    <button class="mode-tab" data-mode="edit" type="button">Enhance only</button>
                   </div>
 
                   <details class="advanced-panel" id="ws-edit-panel">
@@ -221,6 +221,136 @@
                           <button class="seg-pill" data-res="4k" type="button">4K (4096px)</button>
                         </div>
                       </div>
+                    </div>
+                  </details>
+
+                  <details class="advanced-panel" id="ws-clarity-panel">
+                    <summary>Clarity &amp; pixel enhancement</summary>
+                    <div class="opts-group">
+                      <div class="field">
+                        <span>Clarity preset</span>
+                        <div class="pill-group" id="opt-clarity-preset-group">
+                          <button class="seg-pill active" data-preset="off" type="button">Off</button>
+                          <button class="seg-pill" data-preset="natural" type="button">Natural</button>
+                          <button class="seg-pill" data-preset="crisp" type="button">Crisp</button>
+                          <button class="seg-pill" data-preset="ultra" type="button">Ultra</button>
+                          <button class="seg-pill" data-preset="vivid" type="button">Vivid</button>
+                          <button class="seg-pill" data-preset="custom" type="button">Custom</button>
+                        </div>
+                      </div>
+                      <p class="panel-hint" id="opt-clarity-engine-hint">
+                        Uses OpenCV LAB CLAHE, edge-preserving denoise &amp; detail boost for images; FFmpeg CAS, hqdn3d &amp; unsharp for video.
+                      </p>
+                      <div class="slider-field">
+                        <div class="slider-head">
+                          <label for="opt-edit-clarity">Clarity (local detail)</label>
+                          <span class="range-val" id="val-edit-clarity">0.00</span>
+                        </div>
+                        <input type="range" id="opt-edit-clarity" class="range-input" min="0" max="2" step="0.05" value="0" />
+                      </div>
+                      <div class="slider-field">
+                        <div class="slider-head">
+                          <label for="opt-edit-sharpness">Sharpness</label>
+                          <span class="range-val" id="val-edit-sharpness">1.00</span>
+                        </div>
+                        <input type="range" id="opt-edit-sharpness" class="range-input" min="0.5" max="2.5" step="0.05" value="1" />
+                      </div>
+                      <div class="slider-field">
+                        <div class="slider-head">
+                          <label for="opt-edit-contrast">Contrast</label>
+                          <span class="range-val" id="val-edit-contrast">1.00</span>
+                        </div>
+                        <input type="range" id="opt-edit-contrast" class="range-input" min="0.5" max="2" step="0.05" value="1" />
+                      </div>
+                      <div class="slider-field">
+                        <div class="slider-head">
+                          <label for="opt-edit-brightness">Brightness</label>
+                          <span class="range-val" id="val-edit-brightness">1.00</span>
+                        </div>
+                        <input type="range" id="opt-edit-brightness" class="range-input" min="0.5" max="2" step="0.05" value="1" />
+                      </div>
+                      <div class="slider-field">
+                        <div class="slider-head">
+                          <label for="opt-edit-saturation">Saturation</label>
+                          <span class="range-val" id="val-edit-saturation">1.00</span>
+                        </div>
+                        <input type="range" id="opt-edit-saturation" class="range-input" min="0" max="2" step="0.05" value="1" />
+                      </div>
+                      <label class="field">
+                        <span>Pixel denoise</span>
+                        <select id="opt-edit-denoise">
+                          <option value="off">Off</option>
+                          <option value="light">Light (edge-preserving)</option>
+                          <option value="medium">Medium (noise reduction)</option>
+                        </select>
+                      </label>
+                      <label class="check-row"><input type="checkbox" id="opt-edit-autotone" /> Auto-tone LAB dynamic range</label>
+                    </div>
+                  </details>
+
+                  <details class="advanced-panel" id="ws-frame-panel">
+                    <summary>Frame, clip &amp; format</summary>
+                    <div class="opts-group">
+                      <div class="field-row">
+                        <label class="field">
+                          <span>Aspect ratio</span>
+                          <select id="opt-edit-aspect">
+                            <option value="original">Original</option>
+                            <option value="16:9">16:9 widescreen</option>
+                            <option value="9:16">9:16 vertical</option>
+                            <option value="1:1">1:1 square</option>
+                            <option value="4:5">4:5 portrait</option>
+                            <option value="4:3">4:3 classic</option>
+                            <option value="3:2">3:2 photo</option>
+                          </select>
+                        </label>
+                        <label class="field">
+                          <span>Rotate</span>
+                          <select id="opt-edit-rotate">
+                            <option value="0">0 deg</option>
+                            <option value="90">90 deg</option>
+                            <option value="180">180 deg</option>
+                            <option value="270">270 deg</option>
+                          </select>
+                        </label>
+                      </div>
+                      <div class="field-row">
+                        <label class="check-row"><input type="checkbox" id="opt-edit-fliph" /> Flip horizontal</label>
+                        <label class="check-row"><input type="checkbox" id="opt-edit-flipv" /> Flip vertical</label>
+                      </div>
+                      <div id="ws-edit-video-clip" class="opts-group hidden" style="margin-top:0;">
+                        <div class="field-row">
+                          <label class="field">
+                            <span>Trim start (s)</span>
+                            <input type="number" id="opt-edit-trim-start" min="0" step="0.1" placeholder="0.0" />
+                          </label>
+                          <label class="field">
+                            <span>Trim end (s)</span>
+                            <input type="number" id="opt-edit-trim-end" min="0" step="0.1" placeholder="Full" />
+                          </label>
+                        </div>
+                        <label class="field">
+                          <span>Playback speed</span>
+                          <select id="opt-edit-speed">
+                            <option value="0.5">0.5x (Slow)</option>
+                            <option value="0.75">0.75x</option>
+                            <option value="1" selected>1.0x (Normal)</option>
+                            <option value="1.25">1.25x</option>
+                            <option value="1.5">1.5x</option>
+                            <option value="2">2.0x (Fast)</option>
+                          </select>
+                        </label>
+                      </div>
+                      <label class="field">
+                        <span>Output format</span>
+                        <select id="opt-edit-format">
+                          <option value="original">Keep original</option>
+                          <option value="png">PNG (lossless)</option>
+                          <option value="jpg">JPG (94% quality)</option>
+                          <option value="webp">WebP</option>
+                          <option value="bmp">BMP</option>
+                        </select>
+                      </label>
                     </div>
                   </details>
 
@@ -335,6 +465,8 @@
                       </label>
                     </div>
                   </details>
+
+                  <div class="pipeline-summary" id="ws-pipeline-summary">Pipeline: Watermark removal · Original</div>
 
                   <div class="stack-actions">
                     <button class="btn btn-primary" id="ws-submit-btn" type="button" disabled>Start processing</button>

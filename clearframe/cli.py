@@ -123,7 +123,9 @@ def cmd_doctor() -> int:
     exiftool = shutil.which("exiftool")
     tools = get_media_tools_status()
     ffmpeg_status = tools["ffmpeg"]["path"] or "not found (required for video edit/upscale)"
-    print(f"  Pillow    : {tools['pillow']['version']} (image clarity & 480p-2160p scaling)")
+    cv_ver = (tools.get("opencv") or {}).get("version") or "unavailable"
+    print(f"  Pillow    : {tools['pillow']['version']} (image clarity & 1K-4K scaling)")
+    print(f"  OpenCV    : {cv_ver} (LAB CLAHE & bilateral pixel enhancement)")
     print(f"  FFmpeg    : {ffmpeg_status}")
     print(f"  ExifTool  : {exiftool or 'not found (pure-Python JPEG EXIF preservation active)'}")
     print(f"  Port {DEFAULT_PORT} : {'free' if _is_port_free(DEFAULT_PORT) else 'in use'}")

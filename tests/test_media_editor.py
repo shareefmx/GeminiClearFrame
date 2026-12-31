@@ -237,6 +237,8 @@ def test_api_edit_mode_watermark_and_edit_and_enhance_endpoint(tmp_path: Path) -
         # Health exposes media_tools
         health = client.get("/api/health").json()
         assert health["media_tools"]["pillow"]["available"] is True
+        assert "opencv" in health["media_tools"]
+        assert "numpy" in health["media_tools"]
 
         # Reject invalid cross-media format
         bad = client.post(
@@ -323,6 +325,70 @@ def test_api_edit_mode_watermark_and_edit_and_enhance_endpoint(tmp_path: Path) -
         assert cdetail["status"] == "completed"
         cinfo = client.get(f"/api/jobs/{combo_id}/info").json()
         assert cinfo["output"]["height"] == 480
+
+
+def test_edit_image_opencv_clarity_presets(tmp_path: Path) -> None:
+    from PIL import Image, ImageChops
+
+    from clearframe.media_editor import edit_image, get_media_tools_status
+
+    status = get_media_tools_status()
+    assert status["pillow"]["available"] is True
+    assert status["opencv"]["available"] is True
+    assert status["numpy"]["available"] is True
+
+    src = tmp_path / "noisy.png"
+    img = Image.new("RGB", (160, 120), (45, 70, 95))
+    for x in range(20, 140):
+        for y in range(20, 100):
+            val = 180 if (x // 8 + y // 8) % 2 == 0 else 60
+            img.putpixel((x, y), (val, max(20, val - 20), 90))
+    img.save(src)
+
+    plain_out = tmp_path / "plain.png"
+    vivid_out = tmp_path / "vivid.png"
+    logs: list[str] = []
+
+    res_plain = edit_image(src, plain_out, {"resolution": "720p", "clarity_preset": "off"})
+    res_vivid = edit_image(
+        src,
+        vivid_out,
+        {"resolution": "720p", "clarity_preset": "vivid"},
+        on_log=lambda _lvl, msg, _pct: logs.append(msg),
+    )
+
+    assert res_plain.status == "completed"
+    assert res_vivid.status == "completed"
+    assert any("OpenCV edge-preserving" in m for m in logs)
+
+    with Image.open(plain_out) as a, Image.open(vivid_out) as b:
+        assert a.size == (960, 720)
+        assert b.size == (960, 720)
+        diff = ImageChops.difference(a.convert("RGB"), b.convert("RGB"))
+        assert diff.getbbox() is not None
+
+
+def test_build_ffmpeg_edit_command_cas_and_autotone(tmp_path: Path) -> None:
+    import shutil
+
+    from clearframe.media_editor import _ffmpeg_supports_cas, build_ffmpeg_edit_command
+
+    ffmpeg_bin = shutil.which("ffmpeg") or "ffmpeg"
+    src = tmp_path / "clip.mp4"
+    out = tmp_path / "clip_vivid.mp4"
+    cmd = build_ffmpeg_edit_command(
+        ffmpeg_bin,
+        src,
+        out,
+        {"resolution": "1080p", "clarity_preset": "vivid"},
+        has_audio=True,
+    )
+    vf = cmd[cmd.index("-vf") + 1]
+    assert "hqdn3d=1.5:1.5:4:4" in vf
+    assert "gamma=0.96" in vf
+    assert "unsharp=5:5:" in vf
+    if _ffmpeg_supports_cas(ffmpeg_bin):
+        assert "cas=strength=" in vf
 
 
 def test_has_active_edit_options() -> None:

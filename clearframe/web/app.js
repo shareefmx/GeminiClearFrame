@@ -22,6 +22,9 @@
     enhanceUseOutput: true,
     jobMode: 'watermark',
     editResolution: 'original',
+    editClarityPreset: 'off',
+    compareView: 'slider',
+    imageZoom: 'fit',
     activeJobId: null,
     activeJob: null,
     historyPage: 1,
@@ -248,6 +251,24 @@
     return 'progress-fill';
   }
 
+  function renderJobThumb(job) {
+    const box = el('div', { className: 'queue-thumb' });
+    if (job.media_type === 'image') {
+      const src = job.has_output
+        ? `/api/jobs/${encodeURIComponent(job.id)}/output?t=${encodeURIComponent(job.finished_at || '')}`
+        : `/api/jobs/${encodeURIComponent(job.id)}/input`;
+      const img = el('img', { src, alt: '', loading: 'lazy' });
+      img.addEventListener('error', () => {
+        box.innerHTML = '';
+        box.appendChild(svgIcon(ICONS.image, 18));
+      });
+      box.appendChild(img);
+    } else {
+      box.appendChild(svgIcon(ICONS.video, 18));
+    }
+    return box;
+  }
+
   function renderJobTable(items, container, emptyMsg) {
     container.innerHTML = '';
     if (!items || items.length === 0) {
@@ -309,10 +330,13 @@
       ]);
 
       const tr = el('tr', null, [
-        el('td', null, [
-          el('div', { style: 'font-weight:600;', textContent: job.filename }),
-          el('div', { className: 'muted', style: 'font-size:12px;', textContent: `${job.sha256.slice(0, 12)}...` }),
-        ]),
+        el('td', null, el('div', { className: 'table-file-cell' }, [
+          renderJobThumb(job),
+          el('div', { style: 'min-width:0;' }, [
+            el('div', { style: 'font-weight:600;', textContent: job.filename }),
+            el('div', { className: 'muted', style: 'font-size:12px;', textContent: `${job.sha256.slice(0, 12)}...` }),
+          ]),
+        ])),
         el('td', { textContent: formatMediaType(job.media_type) }),
         el('td', { textContent: formatBytes(job.size_bytes) }),
         el('td', null, statusCell),
@@ -370,8 +394,6 @@
       const list = el('div', { className: 'queue-list' });
       for (const job of data.items) {
         const isActive = job.id === state.activeJobId;
-        const icon = svgIcon(job.media_type === 'video' ? ICONS.video : ICONS.image, 18);
-        icon.setAttribute('class', 'queue-item-icon');
         const item = el('div', {
           className: `queue-item ${isActive ? 'active' : ''}`.trim(),
           tabIndex: '0',
@@ -386,7 +408,7 @@
         }, [
           el('div', { className: 'queue-item-top' }, [
             el('div', { className: 'queue-item-info' }, [
-              icon,
+              renderJobThumb(job),
               el('div', { style: 'min-width:0;' }, [
                 el('div', { className: 'queue-item-name', textContent: job.filename }),
                 el('div', { className: 'queue-item-meta', textContent: `${formatMediaType(job.media_type)} · ${formatBytes(job.size_bytes)}` }),
@@ -484,10 +506,131 @@
     }
   }
 
+  const CLARITY_PRESET_VALUES = {
+    off: { clarity: 0.0, sharpness: 1.0, contrast: 1.0, brightness: 1.0, saturation: 1.0, denoise: 'off', auto_tone: false },
+    natural: { clarity: 0.35, sharpness: 1.15, contrast: 1.06, brightness: 1.02, saturation: 1.05, denoise: 'light', auto_tone: false },
+    crisp: { clarity: 0.65, sharpness: 1.3, contrast: 1.12, brightness: 1.03, saturation: 1.08, denoise: 'light', auto_tone: true },
+    ultra: { clarity: 1.0, sharpness: 1.5, contrast: 1.18, brightness: 1.04, saturation: 1.12, denoise: 'medium', auto_tone: true },
+    vivid: { clarity: 1.25, sharpness: 1.6, contrast: 1.22, brightness: 1.05, saturation: 1.2, denoise: 'light', auto_tone: true },
+  };
+
+  const FORMAT_OPTIONS = {
+    image: [
+      ['original', 'Keep original'],
+      ['png', 'PNG (lossless)'],
+      ['jpg', 'JPG (94% quality)'],
+      ['webp', 'WebP'],
+      ['bmp', 'BMP'],
+    ],
+    video: [
+      ['original', 'Keep original'],
+      ['mp4', 'MP4 (H.264 / AAC)'],
+      ['mov', 'MOV'],
+      ['mkv', 'MKV'],
+    ],
+  };
+
+  function syncClarityValueLabels() {
+    $('val-edit-clarity').textContent = Number($('opt-edit-clarity').value).toFixed(2);
+    $('val-edit-sharpness').textContent = Number($('opt-edit-sharpness').value).toFixed(2);
+    $('val-edit-contrast').textContent = Number($('opt-edit-contrast').value).toFixed(2);
+    $('val-edit-brightness').textContent = Number($('opt-edit-brightness').value).toFixed(2);
+    $('val-edit-saturation').textContent = Number($('opt-edit-saturation').value).toFixed(2);
+  }
+
+  function setClarityPreset(preset) {
+    state.editClarityPreset = preset;
+    for (const btn of document.querySelectorAll('#opt-clarity-preset-group .seg-pill')) {
+      btn.classList.toggle('active', btn.dataset.preset === preset);
+    }
+    const vals = CLARITY_PRESET_VALUES[preset];
+    if (vals) {
+      $('opt-edit-clarity').value = String(vals.clarity);
+      $('opt-edit-sharpness').value = String(vals.sharpness);
+      $('opt-edit-contrast').value = String(vals.contrast);
+      $('opt-edit-brightness').value = String(vals.brightness);
+      $('opt-edit-saturation').value = String(vals.saturation);
+      $('opt-edit-denoise').value = vals.denoise;
+      $('opt-edit-autotone').checked = Boolean(vals.auto_tone);
+    }
+    syncClarityValueLabels();
+    updatePipelineSummary();
+  }
+
+  function onClarityControlInput() {
+    syncClarityValueLabels();
+    if (state.editClarityPreset !== 'custom') {
+      state.editClarityPreset = 'custom';
+      for (const btn of document.querySelectorAll('#opt-clarity-preset-group .seg-pill')) {
+        btn.classList.toggle('active', btn.dataset.preset === 'custom');
+      }
+    }
+    updatePipelineSummary();
+  }
+
+  function renderFormatOptions(mediaType) {
+    const sel = $('opt-edit-format');
+    if (!sel) return;
+    const prev = sel.value;
+    const choices = FORMAT_OPTIONS[mediaType] || FORMAT_OPTIONS.image;
+    sel.innerHTML = '';
+    for (const [val, label] of choices) {
+      sel.appendChild(el('option', { value: val, textContent: label }));
+    }
+    sel.value = choices.some(([val]) => val === prev) ? prev : 'original';
+  }
+
+  function updatePipelineSummary() {
+    const box = $('ws-pipeline-summary');
+    if (!box) return;
+    if (state.jobMode === 'watermark') {
+      box.textContent = 'Pipeline: Corner watermark removal · Original clarity & resolution';
+      return;
+    }
+    const parts = [state.jobMode === 'watermark_and_edit' ? 'Clean watermark' : 'Enhance only'];
+    if (state.editResolution !== 'original') {
+      parts.push(state.editResolution.toUpperCase());
+    } else {
+      parts.push('Original res');
+    }
+    if (state.editClarityPreset !== 'off') {
+      parts.push(`${formatSentence(state.editClarityPreset)} clarity`);
+    } else {
+      const hasCustom = Number($('opt-edit-clarity').value) > 0
+        || Number($('opt-edit-sharpness').value) !== 1
+        || Number($('opt-edit-contrast').value) !== 1
+        || Number($('opt-edit-brightness').value) !== 1
+        || Number($('opt-edit-saturation').value) !== 1
+        || $('opt-edit-denoise').value !== 'off'
+        || $('opt-edit-autotone').checked;
+      if (hasCustom) parts.push('Custom clarity');
+    }
+    const aspect = $('opt-edit-aspect').value;
+    const rot = Number($('opt-edit-rotate').value || 0);
+    if (aspect !== 'original') parts.push(aspect);
+    if (rot !== 0) parts.push(`${rot} deg`);
+    if (state.selectedMediaType === 'video') {
+      const speed = Number($('opt-edit-speed').value || 1);
+      if (speed !== 1) parts.push(`${speed}x`);
+      if ($('opt-edit-trim-start').value.trim() || $('opt-edit-trim-end').value.trim()) {
+        parts.push('Trimmed');
+      }
+    }
+    const fmt = $('opt-edit-format').value;
+    if (fmt && fmt !== 'original') parts.push(fmt.toUpperCase());
+    box.textContent = `Pipeline: ${parts.join(' · ')}`;
+  }
+
   function syncEditMediaUI(mediaType) {
     $('ws-image-opts').classList.toggle('hidden', mediaType !== 'image');
     $('ws-video-opts').classList.toggle('hidden', mediaType !== 'video');
+    $('ws-edit-video-clip').classList.toggle('hidden', mediaType !== 'video');
+    $('opt-clarity-engine-hint').textContent = mediaType === 'video'
+      ? 'Uses FFmpeg CAS adaptive sharpening, hqdn3d pixel denoise, Lanczos scaling & tone tuning.'
+      : 'Uses OpenCV LAB CLAHE local contrast, bilateral pixel denoise, detail boost & Pillow Lanczos scaling.';
     renderResolutionPills(mediaType);
+    renderFormatOptions(mediaType);
+    updatePipelineSummary();
   }
 
   function setJobMode(mode) {
@@ -495,8 +638,11 @@
     for (const btn of document.querySelectorAll('.mode-tab')) {
       btn.classList.toggle('active', btn.dataset.mode === mode);
     }
-    $('ws-edit-panel').open = mode === 'edit' || mode === 'watermark_and_edit';
+    const hasEdit = mode === 'edit' || mode === 'watermark_and_edit';
+    $('ws-edit-panel').open = hasEdit;
+    $('ws-clarity-panel').open = hasEdit;
     $('ws-advanced').classList.toggle('hidden', mode === 'edit');
+    updatePipelineSummary();
     updateWorkspacePrimaryButtons();
   }
 
@@ -506,10 +652,10 @@
     const hasDownloadFocus = Boolean(state.activeJob && state.activeJob.has_output && !canSubmit);
 
     if (state.enhanceSourceJobId) {
-      submitBtn.textContent = 'Apply output resolution';
+      submitBtn.textContent = 'Apply enhancements';
       submitBtn.disabled = false;
     } else if (state.jobMode === 'edit') {
-      submitBtn.textContent = 'Apply output resolution';
+      submitBtn.textContent = 'Apply enhancements';
       submitBtn.disabled = !state.selectedFile;
     } else {
       submitBtn.textContent = 'Start processing';
@@ -523,6 +669,7 @@
     for (const btn of document.querySelectorAll('#opt-edit-res-group .seg-pill')) {
       btn.classList.toggle('active', btn.dataset.res === res);
     }
+    updatePipelineSummary();
   }
 
   function selectFileForWorkspace(file) {
@@ -552,8 +699,27 @@
   }
 
   function gatherEditOptions() {
+    const isVideo = state.selectedMediaType === 'video';
+    const trimStartRaw = $('opt-edit-trim-start').value.trim();
+    const trimEndRaw = $('opt-edit-trim-end').value.trim();
     return {
       resolution: state.editResolution,
+      clarity_preset: state.editClarityPreset,
+      clarity: Number($('opt-edit-clarity').value || 0),
+      sharpness: Number($('opt-edit-sharpness').value || 1),
+      contrast: Number($('opt-edit-contrast').value || 1),
+      brightness: Number($('opt-edit-brightness').value || 1),
+      saturation: Number($('opt-edit-saturation').value || 1),
+      denoise: $('opt-edit-denoise').value || 'off',
+      auto_tone: $('opt-edit-autotone').checked,
+      aspect_ratio: $('opt-edit-aspect').value || 'original',
+      rotate: Number($('opt-edit-rotate').value || 0),
+      flip_h: $('opt-edit-fliph').checked,
+      flip_v: $('opt-edit-flipv').checked,
+      trim_start: isVideo && trimStartRaw !== '' ? Number(trimStartRaw) : null,
+      trim_end: isVideo && trimEndRaw !== '' ? Number(trimEndRaw) : null,
+      speed: isVideo ? Number($('opt-edit-speed').value || 1) : 1.0,
+      output_format: $('opt-edit-format').value || 'original',
     };
   }
 
@@ -725,37 +891,98 @@
 
     if (job.media_type === 'image') {
       if (job.has_output) {
-        const overlay = el('div', {
-          className: 'compare-overlay',
-          style: `clip-path: inset(0 ${100 - state.sliderPct}% 0 0);`,
-        }, el('img', { src: inUrl, alt: 'Original image' }));
-        const divider = el('div', { className: 'compare-divider', style: `left: ${state.sliderPct}%;` }, [
-          el('div', { className: 'compare-handle' }, svgIcon(ICONS.sliders, 16)),
+        const toolbar = el('div', { className: 'preview-toolbar' }, [
+          el('div', { className: 'preview-toolbar-group' }, [
+            el('button', {
+              className: `seg-pill ${state.compareView === 'slider' ? 'active' : ''}`.trim(),
+              type: 'button',
+              textContent: 'Slider',
+              onClick: () => {
+                state.compareView = 'slider';
+                renderWorkspaceJob(job);
+              },
+            }),
+            el('button', {
+              className: `seg-pill ${state.compareView === 'side' ? 'active' : ''}`.trim(),
+              type: 'button',
+              textContent: 'Side by side',
+              onClick: () => {
+                state.compareView = 'side';
+                renderWorkspaceJob(job);
+              },
+            }),
+          ]),
+          el('div', { className: 'preview-toolbar-group' }, [
+            el('button', {
+              className: `seg-pill ${state.imageZoom === 'fit' ? 'active' : ''}`.trim(),
+              type: 'button',
+              textContent: 'Fit',
+              onClick: () => {
+                state.imageZoom = 'fit';
+                renderWorkspaceJob(job);
+              },
+            }),
+            el('button', {
+              className: `seg-pill ${state.imageZoom === 'actual' ? 'active' : ''}`.trim(),
+              type: 'button',
+              textContent: '100% zoom',
+              onClick: () => {
+                state.imageZoom = 'actual';
+                renderWorkspaceJob(job);
+              },
+            }),
+          ]),
         ]);
-        const stage = el('div', { className: 'compare-stage' }, [
-          el('img', { src: outUrl, alt: 'Processed output image' }),
-          overlay,
-          divider,
-        ]);
-        const range = el('input', {
-          type: 'range',
-          min: '0',
-          max: '100',
-          value: String(state.sliderPct),
-          className: 'compare-range',
-          'aria-label': 'Before and after comparison slider',
-          onInput: (e) => {
-            state.sliderPct = Number(e.target.value);
-            overlay.style.clipPath = `inset(0 ${100 - state.sliderPct}% 0 0)`;
-            divider.style.left = `${state.sliderPct}%`;
-          },
-        });
-        previewBody.appendChild(stage);
-        previewBody.appendChild(el('div', { className: 'compare-labels' }, [
-          el('span', { textContent: 'Before (original)' }),
-          el('span', { textContent: 'After (output)' }),
-        ]));
-        previewBody.appendChild(range);
+        previewBody.appendChild(toolbar);
+
+        if (state.compareView === 'side') {
+          const zoomCls = state.imageZoom === 'actual' ? 'compare-pane zoom-actual' : 'compare-pane';
+          const sideGrid = el('div', { className: 'compare-side-grid' }, [
+            el('div', { className: zoomCls }, [
+              el('div', { className: 'compare-pane-label', textContent: 'Before (original)' }),
+              el('div', { className: 'compare-pane-scroll' }, el('img', { src: inUrl, alt: 'Original image' })),
+            ]),
+            el('div', { className: zoomCls }, [
+              el('div', { className: 'compare-pane-label', textContent: 'After (enhanced)' }),
+              el('div', { className: 'compare-pane-scroll' }, el('img', { src: outUrl, alt: 'Processed output image' })),
+            ]),
+          ]);
+          previewBody.appendChild(sideGrid);
+        } else {
+          const overlay = el('div', {
+            className: 'compare-overlay',
+            style: `clip-path: inset(0 ${100 - state.sliderPct}% 0 0);`,
+          }, el('img', { src: inUrl, alt: 'Original image' }));
+          const divider = el('div', { className: 'compare-divider', style: `left: ${state.sliderPct}%;` }, [
+            el('div', { className: 'compare-handle' }, svgIcon(ICONS.sliders, 16)),
+          ]);
+          const stage = el('div', {
+            className: `compare-stage ${state.imageZoom === 'actual' ? 'zoom-actual' : ''}`.trim(),
+          }, [
+            el('img', { src: outUrl, alt: 'Processed output image' }),
+            overlay,
+            divider,
+          ]);
+          const range = el('input', {
+            type: 'range',
+            min: '0',
+            max: '100',
+            value: String(state.sliderPct),
+            className: 'compare-range',
+            'aria-label': 'Before and after comparison slider',
+            onInput: (e) => {
+              state.sliderPct = Number(e.target.value);
+              overlay.style.clipPath = `inset(0 ${100 - state.sliderPct}% 0 0)`;
+              divider.style.left = `${state.sliderPct}%`;
+            },
+          });
+          previewBody.appendChild(stage);
+          previewBody.appendChild(el('div', { className: 'compare-labels' }, [
+            el('span', { textContent: 'Before (original)' }),
+            el('span', { textContent: 'After (enhanced)' }),
+          ]));
+          previewBody.appendChild(range);
+        }
       } else {
         const stage = el('div', { className: 'compare-stage' }, el('img', { src: inUrl, alt: 'Original image preview' }));
         previewBody.appendChild(stage);
@@ -768,16 +995,53 @@
         }));
       }
     } else {
+      const inVid = el('video', { controls: 'true', src: inUrl, preload: 'metadata' });
       const grid = el('div', { className: 'video-compare-grid' }, [
         el('div', null, [
           el('div', { className: 'muted', style: 'font-size:13px;margin-bottom:8px;', textContent: 'Original input' }),
-          el('video', { controls: 'true', src: inUrl }),
+          inVid,
         ]),
       ]);
       if (job.has_output) {
+        const outVid = el('video', { controls: 'true', src: outUrl, preload: 'metadata' });
         grid.appendChild(el('div', null, [
-          el('div', { className: 'muted', style: 'font-size:13px;margin-bottom:8px;', textContent: 'Processed output (audio kept)' }),
-          el('video', { controls: 'true', src: outUrl }),
+          el('div', { className: 'muted', style: 'font-size:13px;margin-bottom:8px;', textContent: 'Enhanced output (audio kept)' }),
+          outVid,
+        ]));
+        const playBtn = el('button', {
+          className: 'btn btn-ghost btn-sm',
+          type: 'button',
+          textContent: 'Sync play both',
+          onClick: () => {
+            if (inVid.paused || outVid.paused) {
+              const t = Math.min(inVid.currentTime || 0, outVid.currentTime || 0);
+              inVid.currentTime = t;
+              outVid.currentTime = t;
+              inVid.play().catch(() => {});
+              outVid.play().catch(() => {});
+              playBtn.textContent = 'Pause both';
+            } else {
+              inVid.pause();
+              outVid.pause();
+              playBtn.textContent = 'Sync play both';
+            }
+          },
+        });
+        const restartBtn = el('button', {
+          className: 'btn btn-ghost btn-sm',
+          type: 'button',
+          textContent: 'Restart both',
+          onClick: () => {
+            inVid.currentTime = 0;
+            outVid.currentTime = 0;
+            inVid.play().catch(() => {});
+            outVid.play().catch(() => {});
+            playBtn.textContent = 'Pause both';
+          },
+        });
+        previewBody.appendChild(el('div', { className: 'preview-toolbar' }, [
+          el('div', { className: 'preview-toolbar-group' }, [playBtn, restartBtn]),
+          el('span', { className: 'muted', style: 'font-size:12.5px;', textContent: 'Compare input and output frame-by-frame' }),
         ]));
       }
       previewBody.appendChild(grid);
@@ -823,7 +1087,7 @@
       btns.appendChild(el('button', {
         className: 'btn btn-ghost',
         type: 'button',
-        textContent: job.media_type === 'video' ? 'Change resolution (480p–2160p)' : 'Change resolution (1K–4K)',
+        textContent: job.media_type === 'video' ? 'Enhance resolution & clarity (480p–2160p)' : 'Enhance resolution & clarity (1K–4K)',
         onClick: () => startEnhanceFromJob(job),
       }));
     }
@@ -854,12 +1118,15 @@
     state.enhanceSourceJobId = job.id;
     state.enhanceUseOutput = Boolean(job.has_output);
     state.selectedMediaType = job.media_type;
-    $('ws-selected-name').textContent = `Scaling: ${job.filename}`;
+    $('ws-selected-name').textContent = `Enhancing: ${job.filename}`;
     $('ws-selected-meta').textContent = `${formatMediaType(job.media_type)} · ${job.has_output ? 'Using cleaned output' : 'Using original input'}`;
     syncEditMediaUI(job.media_type);
     setJobMode('edit');
     if (state.editResolution === 'original') {
       setEditResolution(job.media_type === 'video' ? '1080p' : '2k');
+    }
+    if (state.editClarityPreset === 'off') {
+      setClarityPreset('crisp');
     }
     updateWorkspacePrimaryButtons();
     window.scrollTo({ top: 0, behavior: 'smooth' });
@@ -1109,6 +1376,18 @@
         ]));
       }
       const mt = data.media_tools || {};
+      if (mt.opencv) {
+        engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
+          el('strong', { textContent: 'OpenCV (pixel clarity): ' }),
+          document.createTextNode(mt.opencv.available ? `v${mt.opencv.version} (LAB CLAHE + bilateral denoise ready)` : 'Not installed (Pillow fallback active)'),
+        ]));
+      }
+      if (mt.numpy) {
+        engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
+          el('strong', { textContent: 'NumPy (pixel arrays): ' }),
+          document.createTextNode(mt.numpy.available ? `v${mt.numpy.version} (Ready)` : 'Not installed'),
+        ]));
+      }
       if (mt.pillow) {
         engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
           el('strong', { textContent: 'Pillow (image scaling): ' }),
@@ -1117,8 +1396,8 @@
       }
       if (mt.ffmpeg) {
         engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
-          el('strong', { textContent: 'FFmpeg (video scaling): ' }),
-          document.createTextNode(mt.ffmpeg.available ? 'Available' : 'Missing (install ffmpeg for video scaling)'),
+          el('strong', { textContent: 'FFmpeg (video clarity & scaling): ' }),
+          document.createTextNode(mt.ffmpeg.available ? 'Available (CAS + hqdn3d + unsharp)' : 'Missing (install ffmpeg for video processing)'),
         ]));
       }
     } catch (err) {
@@ -1222,7 +1501,21 @@
     for (const btn of document.querySelectorAll('#opt-edit-res-group .seg-pill')) {
       btn.addEventListener('click', () => setEditResolution(btn.dataset.res));
     }
+    for (const btn of document.querySelectorAll('#opt-clarity-preset-group .seg-pill')) {
+      btn.addEventListener('click', () => setClarityPreset(btn.dataset.preset));
+    }
+    for (const id of ['opt-edit-clarity', 'opt-edit-sharpness', 'opt-edit-contrast', 'opt-edit-brightness', 'opt-edit-saturation']) {
+      $(id).addEventListener('input', onClarityControlInput);
+    }
+    for (const id of ['opt-edit-denoise', 'opt-edit-autotone']) {
+      $(id).addEventListener('change', onClarityControlInput);
+    }
+    for (const id of ['opt-edit-aspect', 'opt-edit-rotate', 'opt-edit-fliph', 'opt-edit-flipv', 'opt-edit-trim-start', 'opt-edit-trim-end', 'opt-edit-speed', 'opt-edit-format']) {
+      $(id).addEventListener('change', updatePipelineSummary);
+      $(id).addEventListener('input', updatePipelineSummary);
+    }
     $('opt-vid-preset').addEventListener('change', (e) => applyVideoPreset(e.target.value));
+    syncClarityValueLabels();
     syncEditMediaUI('image');
     updateWorkspacePrimaryButtons();
 

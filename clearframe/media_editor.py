@@ -5,11 +5,19 @@ import shutil
 import subprocess
 from collections.abc import Callable
 from dataclasses import dataclass
+from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
 import PIL
 from PIL import Image, ImageEnhance, ImageFilter, ImageOps
+
+try:
+    import cv2  # type: ignore[import-not-found]
+    import numpy as np  # type: ignore[import-not-found]
+except ImportError:  # pragma: no cover
+    cv2 = None  # type: ignore[assignment]
+    np = None  # type: ignore[assignment]
 
 from clearframe.config import SUBPROCESS_TIMEOUT_VIDEO
 from clearframe.engines import EngineError, EngineResult, _preserve_metadata, apply_custom_metadata
@@ -75,6 +83,15 @@ CLARITY_PRESETS: dict[str, dict[str, Any]] = {
         "denoise": "medium",
         "auto_tone": True,
     },
+    "vivid": {
+        "clarity": 0.95,
+        "sharpness": 1.32,
+        "contrast": 1.16,
+        "brightness": 1.02,
+        "saturation": 1.24,
+        "denoise": "light",
+        "auto_tone": True,
+    },
 }
 
 IMAGE_FORMAT_EXTS: dict[str, str] = {
@@ -111,6 +128,14 @@ def get_media_tools_status() -> dict[str, Any]:
         "pillow": {
             "available": True,
             "version": getattr(PIL, "__version__", "unknown"),
+        },
+        "opencv": {
+            "available": cv2 is not None,
+            "version": getattr(cv2, "__version__", None) if cv2 is not None else None,
+        },
+        "numpy": {
+            "available": np is not None,
+            "version": getattr(np, "__version__", None) if np is not None else None,
         },
         "ffmpeg": {
             "available": ffmpeg_path is not None,
@@ -402,15 +427,34 @@ def edit_image(
         if alpha_channel is not None:
             alpha_channel = alpha_channel.rotate(-rotate, expand=True)
 
-    # 3. Denoise before upscaling to prevent noise amplification
+    # 3. Edge-preserving pixel denoise before upscaling to prevent noise amplification
     if clarity_cfg.denoise in {"light", "medium"}:
-        filtered = rgb.filter(ImageFilter.MedianFilter(size=3))
-        blend_alpha = 0.35 if clarity_cfg.denoise == "light" else 0.7
-        rgb = Image.blend(rgb, filtered, blend_alpha)
-        if on_log:
-            on_log("info", f"Applied {clarity_cfg.denoise} noise reduction.", 55)
+        if cv2 is not None and np is not None:
+            arr = np.array(rgb)
+            d_val = 5 if clarity_cfg.denoise == "light" else 7
+            sigma_c = 28 if clarity_cfg.denoise == "light" else 52
+            denoised_arr = cv2.bilateralFilter(arr, d=d_val, sigmaColor=sigma_c, sigmaSpace=sigma_c)
+            blend = 0.55 if clarity_cfg.denoise == "light" else 0.85
+            merged = np.clip(
+                arr.astype(np.float32) * (1.0 - blend) + denoised_arr.astype(np.float32) * blend,
+                0,
+                255,
+            ).astype(np.uint8)
+            rgb = Image.fromarray(merged, mode="RGB")
+            if on_log:
+                on_log(
+                    "info",
+                    f"Applied OpenCV edge-preserving {clarity_cfg.denoise} noise reduction.",
+                    55,
+                )
+        else:
+            filtered = rgb.filter(ImageFilter.MedianFilter(size=3))
+            blend_alpha = 0.35 if clarity_cfg.denoise == "light" else 0.7
+            rgb = Image.blend(rgb, filtered, blend_alpha)
+            if on_log:
+                on_log("info", f"Applied {clarity_cfg.denoise} noise reduction.", 55)
 
-    # 4. Resolution scaling (480p / 720p / 1080p / 2160p)
+    # 4. Resolution scaling (480p-2160p / 1K-4K)
     target_w, target_h = compute_target_size(rgb.width, rgb.height, resolution, ensure_even=False)
     if (target_w, target_h) != (rgb.width, rgb.height):
         rgb = rgb.resize((target_w, target_h), Image.Resampling.LANCZOS)
@@ -423,16 +467,43 @@ def edit_image(
                 70,
             )
 
-    # 5. Clarity & tonal enhancement
-    if clarity_cfg.auto_tone:
+    # 5. Pixel-level clarity (LAB CLAHE + detail enhance + unsharp) & tonal tuning
+    if (clarity_cfg.auto_tone or clarity_cfg.clarity > 0.0) and cv2 is not None and np is not None:
+        arr = np.array(rgb)
+        lab = cv2.cvtColor(arr, cv2.COLOR_RGB2LAB)
+        l_ch, a_ch, b_ch = cv2.split(lab)
+        clip_lim = 1.2 + (clarity_cfg.clarity * 0.9 if clarity_cfg.clarity > 0.0 else 0.4)
+        clahe = cv2.createCLAHE(clipLimit=min(3.0, clip_lim), tileGridSize=(8, 8))
+        l_clahe = clahe.apply(l_ch)
+        clahe_blend = min(0.55, 0.20 + clarity_cfg.clarity * 0.25)
+        l_out = np.clip(
+            l_ch.astype(np.float32) * (1.0 - clahe_blend)
+            + l_clahe.astype(np.float32) * clahe_blend,
+            0,
+            255,
+        ).astype(np.uint8)
+        rgb_clahe = cv2.cvtColor(cv2.merge((l_out, a_ch, b_ch)), cv2.COLOR_LAB2RGB)
+        if clarity_cfg.clarity >= 0.4:
+            detail_img = cv2.detailEnhance(
+                rgb_clahe, sigma_s=8, sigma_r=min(0.35, 0.10 + clarity_cfg.clarity * 0.12)
+            )
+            detail_mix = min(0.45, clarity_cfg.clarity * 0.28)
+            rgb_clahe = np.clip(
+                rgb_clahe.astype(np.float32) * (1.0 - detail_mix)
+                + detail_img.astype(np.float32) * detail_mix,
+                0,
+                255,
+            ).astype(np.uint8)
+        rgb = Image.fromarray(rgb_clahe, mode="RGB")
+    elif clarity_cfg.auto_tone:
         toned = ImageOps.autocontrast(rgb, cutoff=0.5)
         rgb = Image.blend(rgb, toned, 0.4)
+
     if clarity_cfg.clarity > 0.0:
-        # Local edge clarity + subtle midtone micro-contrast
-        detail_pct = max(1, int(round(clarity_cfg.clarity * 110)))
-        micro_pct = max(1, int(round(clarity_cfg.clarity * 25)))
-        rgb = rgb.filter(ImageFilter.UnsharpMask(radius=2.2, percent=detail_pct, threshold=2))
-        rgb = rgb.filter(ImageFilter.UnsharpMask(radius=10.0, percent=micro_pct, threshold=0))
+        detail_pct = max(1, int(round(clarity_cfg.clarity * 95)))
+        micro_pct = max(1, int(round(clarity_cfg.clarity * 22)))
+        rgb = rgb.filter(ImageFilter.UnsharpMask(radius=2.0, percent=detail_pct, threshold=2))
+        rgb = rgb.filter(ImageFilter.UnsharpMask(radius=9.0, percent=micro_pct, threshold=0))
     if clarity_cfg.sharpness != 1.0:
         rgb = ImageEnhance.Sharpness(rgb).enhance(clarity_cfg.sharpness)
     if clarity_cfg.contrast != 1.0:
@@ -445,7 +516,8 @@ def edit_image(
     if on_log and (
         clarity_cfg.clarity > 0.0 or clarity_cfg.sharpness != 1.0 or clarity_cfg.auto_tone
     ):
-        on_log("info", "Applied clarity & detail enhancement filters.", 85)
+        engine_note = "OpenCV LAB CLAHE + Pillow" if cv2 is not None else "Pillow"
+        on_log("info", f"Applied pixel clarity & detail enhancement ({engine_note}).", 85)
 
     final_img: Image.Image = rgb
     if alpha_channel is not None and output_path.suffix.lower() in {".png", ".webp"}:
@@ -474,6 +546,22 @@ def edit_image(
         message=f"Image enhanced & exported ({final_img.width}x{final_img.height}).",
         metadata_preserved=preserved,
     )
+
+
+@lru_cache(maxsize=4)
+def _ffmpeg_supports_cas(ffmpeg_bin: str) -> bool:
+    try:
+        proc = subprocess.run(  # noqa: S603
+            [ffmpeg_bin, "-h", "filter=cas"],
+            capture_output=True,
+            text=True,
+            timeout=5,
+            shell=False,
+            check=False,
+        )
+        return proc.returncode == 0 and "Contrast Adaptive Sharpen" in (proc.stdout + proc.stderr)
+    except (OSError, subprocess.SubprocessError):
+        return False
 
 
 def build_ffmpeg_edit_command(
@@ -555,14 +643,21 @@ def build_ffmpeg_edit_command(
         clarity_cfg.contrast != 1.0
         or clarity_cfg.brightness != 1.0
         or clarity_cfg.saturation != 1.0
+        or clarity_cfg.auto_tone
     ):
         eq_b = max(-1.0, min(1.0, clarity_cfg.brightness - 1.0))
         eq_c = max(0.0, min(3.0, clarity_cfg.contrast))
         eq_s = max(0.0, min(3.0, clarity_cfg.saturation))
-        vfilters.append(f"eq=brightness={eq_b:.3f}:contrast={eq_c:.3f}:saturation={eq_s:.3f}")
+        eq_g = 0.96 if clarity_cfg.auto_tone else 1.0
+        vfilters.append(
+            f"eq=brightness={eq_b:.3f}:contrast={eq_c:.3f}:saturation={eq_s:.3f}:gamma={eq_g:.2f}"
+        )
 
     if clarity_cfg.clarity > 0.0 or clarity_cfg.sharpness != 1.0:
-        luma_amt = max(-1.5, min(2.5, clarity_cfg.clarity * 0.8 + (clarity_cfg.sharpness - 1.0)))
+        if clarity_cfg.clarity > 0.0 and _ffmpeg_supports_cas(ffmpeg_bin):
+            cas_strength = max(0.1, min(0.85, clarity_cfg.clarity * 0.45))
+            vfilters.append(f"cas=strength={cas_strength:.2f}")
+        luma_amt = max(-1.5, min(2.5, clarity_cfg.clarity * 0.65 + (clarity_cfg.sharpness - 1.0)))
         if abs(luma_amt) >= 0.05:
             vfilters.append(f"unsharp=5:5:{luma_amt:.2f}:5:5:0.0")
 
