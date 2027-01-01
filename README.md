@@ -6,10 +6,10 @@
 
 <p><strong>Clean frames. Crisp resolution.</strong></p>
 
-<p>A local, offline-first desktop media workbench and CLI for removing visible corner watermarks and scaling images and videos to 480p, 720p, 1080p, and 2160p (4K)—for macOS, Windows, and Linux.</p>
+<p>A local, offline-first desktop media workbench and CLI for removing visible corner watermarks, enhancing image and video clarity with OpenCV &amp; FFmpeg, and scaling media up to 2160p / 4K—for macOS, Windows, and Linux.</p>
 
 <p>
-  <img src="https://img.shields.io/badge/Stack-Python%203.11%2B%20%7C%20FastAPI%20%7C%20Pillow%20%7C%20FFmpeg-4f46e5?style=flat-square" alt="Stack" />
+  <img src="https://img.shields.io/badge/Stack-Python%203.11%2B%20%7C%20FastAPI%20%7C%20OpenCV%20%7C%20FFmpeg-4f46e5?style=flat-square" alt="Stack" />
   <img src="https://img.shields.io/badge/release-v0.1.0-7c3aed?style=flat-square" alt="Version v0.1.0" />
   <a href="LICENSE"><img src="https://img.shields.io/badge/license-MIT-2563eb?style=flat-square" alt="MIT License" /></a>
   <a href="https://github.com/shareefmx/GeminiClearFrame/actions/workflows/ci.yml"><img src="https://github.com/shareefmx/GeminiClearFrame/actions/workflows/ci.yml/badge.svg" alt="CI Quality & Tests" /></a>
@@ -41,9 +41,9 @@
 - **One-Command Global Launcher:** Run `geminiclearframe` (or `clearframe`) from any directory to verify engines, start the local server, wait for `/api/health`, and open the dashboard.
 - **Three Processing Modes:**
   - **Watermark:** Clean visible corner marks from images (`JPG`, `PNG`, `WebP`, `BMP`, up to 100 MB) and videos (`MP4`, `MOV`, `MKV`, up to 2 GB, original audio preserved).
-  - **Clean + Scale:** Remove the visible corner mark first, then scale to your chosen output resolution (`Original`, `480p`, `720p`, `1080p`, `2160p 4K`).
-  - **Scale Only:** Resize images or videos directly to `480p`, `720p`, `1080p`, or `2160p 4K` via **Pillow** (`LANCZOS`) and **FFmpeg** (`lanczos`) without requiring a watermark.
-- **Interactive Workspace:** Interactive image Before/After comparison slider, side-by-side video playback, probed input/output media dimensions, and a live SSE streaming log modal.
+  - **Clean + Enhance:** Remove the visible corner mark first, then apply clarity presets (`Natural`, `Crisp`, `Ultra`, `Vivid`, `Custom`), framing/clip edits, and output scaling (`1K`–`4K` images / `480p`–`2160p 4K` videos).
+  - **Enhance Only:** Enhance clarity, pixel denoise, color/tone, crop/rotate/trim/speed, format conversion, and resolution directly using **OpenCV** (LAB CLAHE, bilateral denoise, `detailEnhance`), **Pillow** (`LANCZOS`), and **FFmpeg** (`cas`, `hqdn3d`, `unsharp`, `lanczos`) without requiring a watermark.
+- **Interactive Workspace:** Image Before/After comparison (`Slider` &amp; `Side by side`, `Fit` &amp; `100% zoom`), synchronized dual-video playback (`Sync play both` / `Restart both`), queue thumbnails, probed dimensions, and a live SSE streaming log modal.
 - **Persistent Queue & EXIF/XMP Safety:** SQLite-backed history with search, filtering, sorting, retry, and deletion. Originals are never overwritten, and EXIF/XMP tags are preserved and editable.
 - **Pinned Engine Integrity:** Processing binaries are stored per OS in your user data folder and verified against pinned SHA-256 checksums before installation.
 
@@ -63,7 +63,6 @@
 | Before (With Watermark) | After (Cleaned by GeminiClearFrame) |
 | :---: | :---: |
 | <img src="assets/video-before.gif" alt="Landscape 10-second video before watermark removal" width="420" /> | <img src="assets/video-after.gif" alt="Landscape 10-second video after watermark removal" width="420" /> |
-| <img src="assets/video2-before.gif" alt="Vertical 10-second video before watermark removal" width="260" /> | <img src="assets/video2-after.gif" alt="Vertical 10-second video after watermark removal" width="260" /> |
 
 ---
 
@@ -101,15 +100,15 @@ Press `Ctrl+C` in the terminal—or run `geminiclearframe stop` from another tab
 
 ## Output Resolution
 
-Scale images or videos cleanly in **Clean + Scale** or **Scale Only** mode while preserving aspect ratio (supporting both landscape and vertical media) and audio:
+Enhance and scale images (`1K`, `2K`, `4K`) or videos (`480p`, `720p`, `1080p`, `2160p 4K`) cleanly in **Clean + Enhance** or **Enhance Only** mode while preserving aspect ratio and audio:
 
-| Resolution | Target Short Edge | Example (16:9) | Example (9:16) | Backend Engine |
-|---|---|---|---|---|
-| `Original` | Unchanged | Source size | Source size | — |
-| `480p` | `480px` | `854 × 480` | `480 × 854` | Pillow (`LANCZOS`) / FFmpeg (`lanczos`) |
-| `720p` | `720px` | `1280 × 720` | `720 × 1280` | Pillow (`LANCZOS`) / FFmpeg (`lanczos`) |
-| `1080p` | `1080px` | `1920 × 1080` | `1080 × 1920` | Pillow (`LANCZOS`) / FFmpeg (`lanczos`) |
-| `2160p 4K` | `2160px` | `3840 × 2160` | `2160 × 3840` | Pillow (`LANCZOS`) / FFmpeg (`lanczos`) |
+| Target | Dimension Rule | Example (16:9) | Backend Engine |
+|---|---|---|---|
+| `Original` | Unchanged | Source size | — |
+| `1K` / `2K` / `4K` (images) | Long edge `1024px` / `2048px` / `4096px` | `2048 × 1152` (2K) | OpenCV + Pillow (`LANCZOS`) |
+| `480p` / `720p` (videos) | Short edge `480px` / `720px` | `1280 × 720` | FFmpeg (`lanczos`, `cas`, `hqdn3d`) |
+| `1080p` (videos) | Short edge `1080px` | `1920 × 1080` | FFmpeg (`lanczos`, `cas`, `hqdn3d`) |
+| `2160p 4K` (videos) | Short edge `2160px` | `3840 × 2160` | FFmpeg (`lanczos`, `cas`, `hqdn3d`) |
 
 *(The backend `clearframe/media_editor.py` module and `/api/jobs` API also expose optional clarity, color, aspect crop, rotate/flip, clip trim, speed, and format options programmatically.)*
 

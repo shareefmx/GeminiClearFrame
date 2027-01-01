@@ -28,6 +28,8 @@ def test_magic_bytes_and_filename_sanitization() -> None:
     assert detect_media_magic(b"\xff\xd8\xff\xe0test") == ("image", ".jpg")
     assert detect_media_magic(b"\x89PNG\r\n\x1a\nrest") == ("image", ".png")
     assert detect_media_magic(b"RIFF1234WEBPrest") == ("image", ".webp")
+    # Short partial header should safely return None rather than crashing
+    assert detect_media_magic(b"RIFF1234") is None
     assert detect_media_magic(b"BM12345") == ("image", ".bmp")
     assert detect_media_magic(b"\x00\x00\x00\x18ftypisomrest") == ("video", ".mp4")
     assert detect_media_magic(b"\x00\x00\x00\x14ftypqt  rest") == ("video", ".mov")

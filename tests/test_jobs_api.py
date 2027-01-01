@@ -137,3 +137,33 @@ def test_dashboard_html_and_api_lifecycle(tmp_path: Path) -> None:
         assert deleted.status_code == 200
         assert client.get(f"/api/jobs/{job_id}").status_code == 404
         assert not (paths.jobs_dir / job_id).exists()
+
+
+def test_job_manager_recovers_stale_jobs_on_startup(tmp_path: Path) -> None:
+    from clearframe.jobs import JobManager
+
+    paths = _setup_fake_engines(tmp_path)
+    mgr1 = JobManager(paths)
+    in_file = paths.jobs_dir / "stale-job" / "input.png"
+    in_file.parent.mkdir(parents=True, exist_ok=True)
+    in_file.write_bytes(b"\x89PNG\r\n\x1a\npayload")
+    mgr1.create_job(
+        job_id="stale-job",
+        filename="stale.png",
+        media_type="image",
+        ext=".png",
+        size_bytes=15,
+        sha256="abc123",
+        options={"mode": "watermark"},
+        input_path=in_file,
+        auto_start=False,
+    )
+    mgr1.shutdown()
+
+    # Re-opening JobManager simulates a server restart: stale queued/running jobs become failed
+    mgr2 = JobManager(paths)
+    recovered = mgr2.get_job("stale-job")
+    assert recovered is not None
+    assert recovered["status"] == "failed"
+    assert "Interrupted by server shutdown" in str(recovered["error_message"])
+    mgr2.shutdown()

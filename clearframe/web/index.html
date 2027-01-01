@@ -5,6 +5,7 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>GeminiClearFrame — Local Media Workspace</title>
     <link rel="icon" type="image/png" href="/static/logo.png" />
+    <link rel="apple-touch-icon" href="/static/logo.png" />
     <link rel="preconnect" href="https://fonts.googleapis.com" />
     <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
     <link
@@ -67,6 +68,7 @@
             <button class="sidebar-toggle" id="sidebar-toggle" type="button" aria-label="Toggle navigation menu" aria-expanded="false">
               <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><line x1="4" x2="20" y1="12" y2="12"/><line x1="4" x2="20" y1="6" y2="6"/><line x1="4" x2="20" y1="18" y2="18"/></svg>
             </button>
+            <img src="/static/logo.png" alt="GeminiClearFrame logo" class="topbar-mobile-logo" />
             <h1 class="topbar-title" id="topbar-title">Overview</h1>
           </div>
           <div class="topbar-actions">
@@ -88,10 +90,18 @@
 
           <!-- PAGE: OVERVIEW -->
           <section id="page-overview" class="page active">
-            <div class="page-head">
-              <p class="page-desc">
-                Remove visible corner watermarks locally and scale media up to 2160p 4K while preserving EXIF and XMP metadata.
-              </p>
+            <div class="page-head hero-head">
+              <div class="hero-identity">
+                <div class="hero-logo-wrap" aria-hidden="true">
+                  <img src="/static/logo.png" alt="" class="hero-logo" />
+                </div>
+                <div>
+                  <div class="hero-title">GeminiClearFrame Studio</div>
+                  <p class="page-desc">
+                    Remove visible corner watermarks, enhance pixel clarity with OpenCV &amp; FFmpeg, and scale up to 4K locally.
+                  </p>
+                </div>
+              </div>
               <button class="btn btn-primary" id="new-job-btn" type="button">
                 <svg viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M5 12h14"/><path d="M12 5v14"/></svg>
                 <span>New job</span>
@@ -100,19 +110,31 @@
 
             <div class="stat-grid">
               <div class="stat-card">
-                <div class="stat-label">Processed</div>
+                <div class="stat-head">
+                  <div class="stat-label">Processed</div>
+                  <svg class="stat-icon" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m12.83 2.18a2 2 0 0 0-1.66 0L2.6 6.08a1 1 0 0 0 0 1.83l8.58 3.91a2 2 0 0 0 1.66 0l8.58-3.9a1 1 0 0 0 0-1.83Z"/><path d="m22 17.65-9.17 4.16a2 2 0 0 1-1.66 0L2 17.65"/><path d="m22 12.65-9.17 4.16a2 2 0 0 1-1.66 0L2 12.65"/></svg>
+                </div>
                 <div class="stat-value" id="stat-processed">0</div>
               </div>
               <div class="stat-card">
-                <div class="stat-label">Done</div>
+                <div class="stat-head">
+                  <div class="stat-label">Done</div>
+                  <svg class="stat-icon text-success" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m9 12 2 2 4-4"/></svg>
+                </div>
                 <div class="stat-value text-success" id="stat-succeeded">0</div>
               </div>
               <div class="stat-card">
-                <div class="stat-label">Skipped</div>
+                <div class="stat-head">
+                  <div class="stat-label">Skipped</div>
+                  <svg class="stat-icon text-warning" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="m21.73 18-8-14a2 2 0 0 0-3.48 0l-8 14A2 2 0 0 0 4 21h16a2 2 0 0 0 1.73-3Z"/><path d="M12 9v4"/><path d="M12 17h.01"/></svg>
+                </div>
                 <div class="stat-value text-warning" id="stat-skipped">0</div>
               </div>
               <div class="stat-card">
-                <div class="stat-label">Failed</div>
+                <div class="stat-head">
+                  <div class="stat-label">Failed</div>
+                  <svg class="stat-icon text-danger" viewBox="0 0 24 24" width="16" height="16" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><circle cx="12" cy="12" r="10"/><path d="m15 9-6 6"/><path d="m9 9 6 6"/></svg>
+                </div>
                 <div class="stat-value text-danger" id="stat-failed">0</div>
               </div>
             </div>
@@ -126,6 +148,15 @@
                 <div class="dropzone-title">Drop an image or video here, or click to select</div>
                 <div class="dropzone-sub">
                   Images: JPG, PNG, WebP, BMP (max 100 MB) · Videos: MP4, MOV, MKV (max 2 GB)
+                </div>
+              </div>
+              <div class="quick-preset-bar" id="overview-preset-bar">
+                <span class="quick-preset-label">Quick start preset:</span>
+                <div class="pill-group">
+                  <button class="seg-pill" type="button" data-quick-mode="watermark" data-quick-clarity="off" data-quick-img-res="original" data-quick-vid-res="original">Watermark only</button>
+                  <button class="seg-pill" type="button" data-quick-mode="watermark_and_edit" data-quick-clarity="crisp" data-quick-img-res="2k" data-quick-vid-res="1080p">Clean + Crisp 1080p / 2K</button>
+                  <button class="seg-pill" type="button" data-quick-mode="watermark_and_edit" data-quick-clarity="vivid" data-quick-img-res="4k" data-quick-vid-res="2160p">Clean + Vivid 4K</button>
+                  <button class="seg-pill" type="button" data-quick-mode="edit" data-quick-clarity="crisp" data-quick-img-res="original" data-quick-vid-res="original">Enhance clarity only</button>
                 </div>
               </div>
             </div>
@@ -161,6 +192,9 @@
                     </div>
                     <div class="dropzone-title" id="ws-selected-name">Drop an image or video here, or click to select</div>
                     <div class="dropzone-sub" id="ws-selected-meta">JPG, PNG, WebP, BMP (max 100 MB) · MP4, MOV, MKV (max 2 GB)</div>
+                  </div>
+                  <div class="hidden" id="ws-staged-actions" style="margin-top: 12px; display: flex; justify-content: flex-end;">
+                    <button class="btn btn-ghost btn-sm" id="ws-clear-file-btn" type="button">Clear selection</button>
                   </div>
                 </div>
 
@@ -326,7 +360,7 @@
                           </label>
                           <label class="field">
                             <span>Trim end (s)</span>
-                            <input type="number" id="opt-edit-trim-end" min="0" step="0.1" placeholder="Full" />
+                            <input type="number" id="opt-edit-trim-end" min="0.1" step="0.1" placeholder="Full" />
                           </label>
                         </div>
                         <label class="field">
@@ -614,20 +648,20 @@
 
             <div class="settings-grid">
               <div class="card">
-                <h2 class="card-title">Supported formats &amp; limits</h2>
+                <h2 class="card-title">Supported formats &amp; enhancement</h2>
                 <ul class="help-list">
                   <li><strong>Images:</strong> JPG, JPEG, PNG, WebP, BMP up to 100 MB (up to 2 concurrent image jobs).</li>
                   <li><strong>Videos:</strong> MP4, MOV, MKV up to 2 GB (processed 1 video at a time with original audio preserved).</li>
-                  <li><strong>Output resolution (480p–2160p):</strong> Images use Pillow Lanczos resampling and videos use FFmpeg Lanczos scaling to export at Original, 480p, 720p, 1080p, or 2160p 4K.</li>
-                  <li><strong>Originals untouched:</strong> Files are stored in your OS application data directory and cleaned outputs are saved separately.</li>
+                  <li><strong>Clarity &amp; resolution:</strong> Choose <strong>Clean + enhance</strong> or <strong>Enhance only</strong> for OpenCV LAB CLAHE + bilateral denoise on images (<code>1K</code>–<code>4K</code>) and FFmpeg CAS + <code>hqdn3d</code> + <code>lanczos</code> on videos (<code>480p</code>–<code>2160p 4K</code>).</li>
+                  <li><strong>Originals untouched:</strong> Files are stored in your OS application data directory and enhanced outputs are saved separately.</li>
                 </ul>
               </div>
 
               <div class="card">
                 <h2 class="card-title">Job status labels</h2>
                 <ul class="help-list">
-                  <li><strong>Done:</strong> Watermark removed or resolution scaled cleanly; output is ready to download.</li>
-                  <li><strong>Skipped:</strong> No visible corner mark detected above threshold; no output written. Use Scale only mode or adjust engine options.</li>
+                  <li><strong>Done:</strong> Watermark removed or clarity/resolution enhancement completed cleanly; ready to download.</li>
+                  <li><strong>Skipped:</strong> No visible corner mark detected above threshold; no output written. Use Enhance only mode or adjust engine options.</li>
                   <li><strong>Failed:</strong> Unsupported encoding, invalid options, or engine error. Inspect the Live log modal.</li>
                 </ul>
               </div>

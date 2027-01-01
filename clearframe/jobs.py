@@ -79,6 +79,34 @@ class JobManager:
                 CREATE UNIQUE INDEX IF NOT EXISTS ix_events_job_seq ON events (job_id, seq);
                 """
             )
+            stale_rows = conn.execute(
+                "SELECT id FROM jobs WHERE status IN ('queued', 'running')"
+            ).fetchall()
+            if stale_rows:
+                now = utc_now_iso()
+                msg = "Interrupted by server shutdown. Click Retry to run again."
+                for srow in stale_rows:
+                    jid = str(srow["id"])
+                    conn.execute(
+                        """
+                        UPDATE jobs
+                        SET status = 'failed', progress = 100, error_message = ?, finished_at = ?
+                        WHERE id = ?
+                        """,
+                        (msg, now, jid),
+                    )
+                    seq_row = conn.execute(
+                        "SELECT COALESCE(MAX(seq), 0) AS max_seq FROM events WHERE job_id = ?",
+                        (jid,),
+                    ).fetchone()
+                    next_seq = int(seq_row["max_seq"]) + 1 if seq_row else 1
+                    conn.execute(
+                        """
+                        INSERT INTO events (job_id, seq, level, message, progress, created_at)
+                        VALUES (?, ?, 'error', ?, 100, ?)
+                        """,
+                        (jid, next_seq, msg, now),
+                    )
 
     def create_job(
         self,
@@ -172,10 +200,17 @@ class JobManager:
             self._cond.notify_all()
         return ev
 
+    def _has_events_since(self, job_id: str, since_seq: int) -> bool:
+        with self._db_lock, self._connect() as conn:
+            row = conn.execute(
+                "SELECT 1 FROM events WHERE job_id = ? AND seq > ? LIMIT 1",
+                (job_id, since_seq),
+            ).fetchone()
+        return row is not None
+
     def wait_for_events(self, job_id: str, since_seq: int, timeout: float = 0.5) -> None:
         with self._cond:
-            has_new = any(e["seq"] > since_seq for e in self.list_events(job_id, since_seq))
-            if not has_new:
+            if not self._has_events_since(job_id, since_seq):
                 self._cond.wait(timeout=timeout)
 
     def list_events(self, job_id: str, since_seq: int = 0) -> list[dict[str, Any]]:

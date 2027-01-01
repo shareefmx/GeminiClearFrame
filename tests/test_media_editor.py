@@ -397,3 +397,60 @@ def test_has_active_edit_options() -> None:
     assert has_active_edit_options({"resolution": "1080p"}) is True
     assert has_active_edit_options({"clarity_preset": "natural"}) is True
     assert has_active_edit_options({"trim_end": 5.0}) is True
+
+
+def test_opencv_detail_enhance_preserves_rgb_channels(tmp_path: Path) -> None:
+    src = tmp_path / "red_blue.png"
+    # Left half pure red, right half pure blue -> detailEnhance must never swap R/B channels
+    img = Image.new("RGB", (64, 64), (220, 20, 20))
+    for x in range(32, 64):
+        for y in range(64):
+            img.putpixel((x, y), (20, 20, 220))
+    img.save(src)
+
+    out = tmp_path / "out_vivid.png"
+    res = edit_image(src, out, {"resolution": "original", "clarity_preset": "vivid"})
+    assert res.status == "completed"
+    with Image.open(out) as check:
+        left_px = check.getpixel((10, 32))
+        right_px = check.getpixel((54, 32))
+        assert left_px[0] > left_px[2] + 80
+        assert right_px[2] > right_px[0] + 80
+
+
+def test_edit_video_silent_speed_and_trim_past_duration(tmp_path: Path) -> None:
+    ffmpeg_bin = shutil.which("ffmpeg")
+    if not ffmpeg_bin:
+        return
+
+    silent_vid = tmp_path / "silent.mp4"
+    gen = subprocess.run(
+        [
+            ffmpeg_bin,
+            "-y",
+            "-f",
+            "lavfi",
+            "-i",
+            "testsrc=duration=1.0:size=320x180:rate=15",
+            "-c:v",
+            "libx264",
+            "-pix_fmt",
+            "yuv420p",
+            str(silent_vid),
+        ],
+        capture_output=True,
+        check=False,
+    )
+    if gen.returncode != 0 or not silent_vid.is_file():
+        return
+
+    # Silent video with speed != 1.0 must succeed without failing on missing audio stream
+    out_fast = tmp_path / "silent_fast.mp4"
+    ok_res = edit_video(silent_vid, out_fast, {"speed": 1.5, "clarity_preset": "vivid"})
+    assert ok_res.status == "completed"
+    assert out_fast.is_file()
+
+    # trim_start beyond video duration returns a clear failed result
+    bad_res = edit_video(silent_vid, tmp_path / "bad_trim.mp4", {"trim_start": 5.0})
+    assert bad_res.status == "failed"
+    assert "exceeds video duration" in bad_res.message

@@ -153,6 +153,12 @@ def test_api_error_cases_404_400_409_500_and_empty_queue(
             == 400
         )
 
+        # Settings exposes clarity_presets and rejects non-dict section types
+        settings_payload = client.get("/api/settings").json()
+        assert "vivid" in settings_payload["clarity_presets"]
+        assert client.post("/api/settings", json={"image": "not-a-dict"}).status_code == 400
+        assert client.post("/api/settings", json={"edit": ["bad"]}).status_code == 400
+
         # Settings validation errors (including fallback_region & edit)
         assert client.post("/api/settings", json={"image": {"threshold": 9.9}}).status_code == 400
         assert (

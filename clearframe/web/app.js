@@ -22,6 +22,7 @@
     enhanceUseOutput: true,
     jobMode: 'watermark',
     editResolution: 'original',
+    pendingQuickPreset: null,
     editClarityPreset: 'off',
     compareView: 'slider',
     imageZoom: 'fit',
@@ -210,6 +211,7 @@
   function navigate(page) {
     state.page = page;
     closeMobileSidebar();
+    if (page !== 'workspace') stopWorkspacePoll();
     for (const btn of document.querySelectorAll('#sidebar-nav .nav-link')) {
       btn.classList.toggle('active', btn.dataset.page === page);
     }
@@ -508,10 +510,10 @@
 
   const CLARITY_PRESET_VALUES = {
     off: { clarity: 0.0, sharpness: 1.0, contrast: 1.0, brightness: 1.0, saturation: 1.0, denoise: 'off', auto_tone: false },
-    natural: { clarity: 0.35, sharpness: 1.15, contrast: 1.06, brightness: 1.02, saturation: 1.05, denoise: 'light', auto_tone: false },
-    crisp: { clarity: 0.65, sharpness: 1.3, contrast: 1.12, brightness: 1.03, saturation: 1.08, denoise: 'light', auto_tone: true },
-    ultra: { clarity: 1.0, sharpness: 1.5, contrast: 1.18, brightness: 1.04, saturation: 1.12, denoise: 'medium', auto_tone: true },
-    vivid: { clarity: 1.25, sharpness: 1.6, contrast: 1.22, brightness: 1.05, saturation: 1.2, denoise: 'light', auto_tone: true },
+    natural: { clarity: 0.45, sharpness: 1.18, contrast: 1.06, brightness: 1.0, saturation: 1.04, denoise: 'light', auto_tone: false },
+    crisp: { clarity: 0.85, sharpness: 1.35, contrast: 1.12, brightness: 1.02, saturation: 1.08, denoise: 'light', auto_tone: true },
+    ultra: { clarity: 1.25, sharpness: 1.55, contrast: 1.18, brightness: 1.03, saturation: 1.12, denoise: 'medium', auto_tone: true },
+    vivid: { clarity: 0.95, sharpness: 1.32, contrast: 1.16, brightness: 1.02, saturation: 1.24, denoise: 'light', auto_tone: true },
   };
 
   const FORMAT_OPTIONS = {
@@ -634,9 +636,13 @@
   }
 
   function setJobMode(mode) {
+    if (state.enhanceSourceJobId && mode !== 'edit') {
+      mode = 'edit';
+    }
     state.jobMode = mode;
     for (const btn of document.querySelectorAll('.mode-tab')) {
       btn.classList.toggle('active', btn.dataset.mode === mode);
+      btn.disabled = Boolean(state.enhanceSourceJobId && btn.dataset.mode !== 'edit');
     }
     const hasEdit = mode === 'edit' || mode === 'watermark_and_edit';
     $('ws-edit-panel').open = hasEdit;
@@ -648,8 +654,10 @@
 
   function updateWorkspacePrimaryButtons() {
     const submitBtn = $('ws-submit-btn');
+    const stagedBox = $('ws-staged-actions');
     const canSubmit = Boolean(state.selectedFile || state.enhanceSourceJobId);
     const hasDownloadFocus = Boolean(state.activeJob && state.activeJob.has_output && !canSubmit);
+    if (stagedBox) stagedBox.classList.toggle('hidden', !canSubmit);
 
     if (state.enhanceSourceJobId) {
       submitBtn.textContent = 'Apply enhancements';
@@ -662,6 +670,18 @@
       submitBtn.disabled = !state.selectedFile;
     }
     submitBtn.className = hasDownloadFocus ? 'btn btn-ghost' : 'btn btn-primary';
+  }
+
+  function clearWorkspaceSelection() {
+    state.selectedFile = null;
+    state.enhanceSourceJobId = null;
+    $('ws-selected-name').textContent = 'Drop an image or video here, or click to select';
+    $('ws-selected-meta').textContent = 'JPG, PNG, WebP, BMP (max 100 MB) · MP4, MOV, MKV (max 2 GB)';
+    for (const btn of document.querySelectorAll('.mode-tab')) {
+      btn.disabled = false;
+    }
+    updateWorkspacePrimaryButtons();
+    updatePipelineSummary();
   }
 
   function setEditResolution(res) {
@@ -682,8 +702,18 @@
     state.selectedFile = file;
     state.enhanceSourceJobId = null;
     state.selectedMediaType = detected;
+    for (const btn of document.querySelectorAll('.mode-tab')) {
+      btn.disabled = false;
+    }
     $('ws-selected-name').textContent = file.name;
     $('ws-selected-meta').textContent = `${formatMediaType(detected)} · ${formatBytes(file.size)}`;
+    if (state.pendingQuickPreset) {
+      const q = state.pendingQuickPreset;
+      state.pendingQuickPreset = null;
+      state.editResolution = detected === 'video' ? q.vidRes : q.imgRes;
+      setJobMode(q.mode);
+      setClarityPreset(q.clarity);
+    }
     syncEditMediaUI(detected);
     updateWorkspacePrimaryButtons();
     navigate('workspace');
@@ -782,12 +812,30 @@
     };
   }
 
+  function validateWorkspaceEditOptions(edit) {
+    if (edit.trim_start !== null && (!Number.isFinite(edit.trim_start) || edit.trim_start < 0)) {
+      return 'Trim start must be 0 or greater.';
+    }
+    if (edit.trim_end !== null && (!Number.isFinite(edit.trim_end) || edit.trim_end <= 0)) {
+      return 'Trim end must be greater than 0.';
+    }
+    if (edit.trim_start !== null && edit.trim_end !== null && edit.trim_end <= edit.trim_start) {
+      return 'Trim end must be greater than Trim start.';
+    }
+    return null;
+  }
+
   async function submitWorkspaceJob() {
     clearBanner();
+    const editCheckErr = validateWorkspaceEditOptions(gatherEditOptions());
+    if (editCheckErr) {
+      showBanner(editCheckErr, 'error');
+      return;
+    }
     const btn = $('ws-submit-btn');
     if (state.enhanceSourceJobId) {
       btn.disabled = true;
-      btn.textContent = 'Scaling...';
+      btn.textContent = 'Enhancing...';
       try {
         const job = await apiJson(
           `/api/jobs/${encodeURIComponent(state.enhanceSourceJobId)}/enhance`,
@@ -801,8 +849,7 @@
             }),
           }
         );
-        state.enhanceSourceJobId = null;
-        updateWorkspacePrimaryButtons();
+        clearWorkspaceSelection();
         await openJobInWorkspace(job.id, true);
       } catch (err) {
         updateWorkspacePrimaryButtons();
@@ -819,10 +866,7 @@
       form.append('file', state.selectedFile);
       form.append('options', JSON.stringify(gatherWorkspaceOptions()));
       const job = await apiJson('/api/jobs', { method: 'POST', body: form });
-      state.selectedFile = null;
-      $('ws-selected-name').textContent = 'Drop an image or video here, or click to select';
-      $('ws-selected-meta').textContent = 'JPG, PNG, WebP, BMP (max 100 MB) · MP4, MOV, MKV (max 2 GB)';
-      updateWorkspacePrimaryButtons();
+      clearWorkspaceSelection();
       await openJobInWorkspace(job.id, true);
     } catch (err) {
       updateWorkspacePrimaryButtons();
@@ -848,8 +892,10 @@
 
   async function loadAndRenderJob(jobId) {
     stopWorkspacePoll();
+    let consecutiveErrs = 0;
     try {
       const job = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+      if (state.activeJobId !== jobId) return;
       state.activeJob = job;
       renderWorkspaceJob(job);
       updateWorkspacePrimaryButtons();
@@ -857,20 +903,35 @@
       loadJobMetadata(jobId);
       if (job.status === 'queued' || job.status === 'running') {
         state.pollTimer = window.setInterval(async () => {
-          const fresh = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
-          state.activeJob = fresh;
-          renderWorkspaceJob(fresh);
-          updateWorkspacePrimaryButtons();
-          refreshWorkspaceQueue();
-          if (['completed', 'skipped', 'failed'].includes(fresh.status)) {
+          if (state.activeJobId !== jobId) {
             stopWorkspacePoll();
-            loadJobInfo(jobId);
-            loadJobMetadata(jobId);
-            refreshHealth();
+            return;
+          }
+          try {
+            const fresh = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}`);
+            if (state.activeJobId !== jobId) return;
+            consecutiveErrs = 0;
+            state.activeJob = fresh;
+            renderWorkspaceJob(fresh);
+            updateWorkspacePrimaryButtons();
+            refreshWorkspaceQueue();
+            if (['completed', 'skipped', 'failed'].includes(fresh.status)) {
+              stopWorkspacePoll();
+              loadJobInfo(jobId);
+              loadJobMetadata(jobId);
+              refreshHealth();
+            }
+          } catch (pollErr) {
+            consecutiveErrs += 1;
+            if (consecutiveErrs >= 3) {
+              stopWorkspacePoll();
+              showBanner(`Status polling paused: ${pollErr.message}`, 'error');
+            }
           }
         }, 900);
       }
     } catch (err) {
+      if (state.activeJobId !== jobId) return;
       renderStateBox($('ws-preview-body'), 'error', err.message, 'alert');
       showBanner(err.message, 'error');
     }
@@ -959,6 +1020,8 @@
           const stage = el('div', {
             className: `compare-stage ${state.imageZoom === 'actual' ? 'zoom-actual' : ''}`.trim(),
           }, [
+            el('span', { className: 'compare-tag before', textContent: 'Before' }),
+            el('span', { className: 'compare-tag after', textContent: 'After' }),
             el('img', { src: outUrl, alt: 'Processed output image' }),
             overlay,
             divider,
@@ -1015,6 +1078,7 @@
           onClick: () => {
             if (inVid.paused || outVid.paused) {
               const t = Math.min(inVid.currentTime || 0, outVid.currentTime || 0);
+              inVid.muted = true;
               inVid.currentTime = t;
               outVid.currentTime = t;
               inVid.play().catch(() => {});
@@ -1027,11 +1091,21 @@
             }
           },
         });
+        const syncVideoLabel = () => {
+          playBtn.textContent = (inVid.paused && outVid.paused) ? 'Sync play both' : 'Pause both';
+        };
+        inVid.addEventListener('pause', syncVideoLabel);
+        outVid.addEventListener('pause', syncVideoLabel);
+        inVid.addEventListener('play', syncVideoLabel);
+        outVid.addEventListener('play', syncVideoLabel);
+        inVid.addEventListener('ended', syncVideoLabel);
+        outVid.addEventListener('ended', syncVideoLabel);
         const restartBtn = el('button', {
           className: 'btn btn-ghost btn-sm',
           type: 'button',
           textContent: 'Restart both',
           onClick: () => {
+            inVid.muted = true;
             inVid.currentTime = 0;
             outVid.currentTime = 0;
             inVid.play().catch(() => {});
@@ -1137,6 +1211,7 @@
     if (!box) return;
     try {
       const info = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}/info`);
+      if (state.activeJobId !== jobId) return;
       const fmtDim = (m) => {
         if (!m || !m.width || !m.height) return '-';
         const parts = [`${m.width}×${m.height}`];
@@ -1157,6 +1232,15 @@
       if (outTxt !== '-') {
         dl.appendChild(el('dt', { textContent: 'Output media' }));
         dl.appendChild(el('dd', { textContent: outTxt }));
+        const toolbar = document.querySelector('#ws-preview-body .preview-toolbar');
+        if (toolbar && !toolbar.querySelector('.compare-info-badge')) {
+          const inDims = (info.input && info.input.width) ? `${info.input.width}×${info.input.height}` : '';
+          const outDims = (info.output && info.output.width) ? `${info.output.width}×${info.output.height}` : '';
+          const badgeTxt = inDims && outDims
+            ? `${inDims} -> ${outDims}${info.output.format ? ` · ${info.output.format}` : ''}`
+            : outTxt;
+          toolbar.appendChild(el('span', { className: 'compare-info-badge', textContent: badgeTxt }));
+        }
       }
       box.appendChild(dl);
     } catch {
@@ -1168,6 +1252,7 @@
     const host = $('ws-metadata-body');
     try {
       const data = await apiJson(`/api/jobs/${encodeURIComponent(jobId)}/metadata`);
+      if (state.activeJobId !== jobId) return;
       host.classList.remove('hidden');
       host.innerHTML = '';
       host.appendChild(el('h3', { className: 'card-title', style: 'font-size:14px;margin-bottom:8px;', textContent: 'Embedded metadata' }));
@@ -1259,12 +1344,14 @@
     try {
       await apiJson(`/api/jobs/${encodeURIComponent(id)}`, { method: 'DELETE' });
       if (state.activeJobId === id) {
+        stopWorkspacePoll();
         state.activeJobId = null;
         state.activeJob = null;
         renderStateBox($('ws-preview-body'), '', 'No active job selected. Choose a file above or pick one from the queue.', 'image');
         renderStateBox($('ws-details-body'), '', 'Output details and download controls will appear once a job is queued.', 'inbox');
         $('ws-metadata-body').classList.add('hidden');
         $('ws-status-pill').className = 'pill hidden';
+        $('ws-open-log-btn').classList.add('hidden');
         updateWorkspacePrimaryButtons();
       }
       showBanner('Job record deleted.', 'success');
@@ -1324,6 +1411,7 @@
         if (state.activeJobId === jobId) loadAndRenderJob(jobId);
         refreshOverview();
         refreshWorkspaceQueue();
+        if (state.page === 'history') refreshHistory();
       });
       es.onerror = () => {
         es.close();
@@ -1335,6 +1423,9 @@
   async function refreshSettings() {
     try {
       const data = await apiJson('/api/settings');
+      if (data.clarity_presets && typeof data.clarity_presets === 'object') {
+        Object.assign(CLARITY_PRESET_VALUES, data.clarity_presets);
+      }
       const img = data.settings.image || {};
       const vid = data.settings.video || {};
 
@@ -1369,36 +1460,47 @@
 
       const engDiv = $('settings-engines-list');
       engDiv.innerHTML = '';
-      for (const [k, info] of Object.entries(data.engines || {})) {
-        engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
-          el('strong', { textContent: `${formatSentence(k)} engine: ` }),
-          document.createTextNode(`${info.version || '-'} (${info.installed ? 'Installed' : 'Missing'}) · ${info.platform}`),
+      const addToolRow = (ready, title, detail) => {
+        engDiv.appendChild(el('div', { className: 'notice-box engine-status-row', style: 'margin-top:8px;' }, [
+          el('span', { className: `status-dot ${ready ? 'ok' : 'warn'}` }),
+          el('span', null, [el('strong', { textContent: title }), document.createTextNode(detail)]),
         ]));
+      };
+      for (const [k, info] of Object.entries(data.engines || {})) {
+        addToolRow(
+          Boolean(info.installed),
+          `${formatSentence(k)} engine: `,
+          `${info.version || '-'} (${info.installed ? 'Installed' : 'Missing'}) · ${info.platform}`
+        );
       }
       const mt = data.media_tools || {};
       if (mt.opencv) {
-        engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
-          el('strong', { textContent: 'OpenCV (pixel clarity): ' }),
-          document.createTextNode(mt.opencv.available ? `v${mt.opencv.version} (LAB CLAHE + bilateral denoise ready)` : 'Not installed (Pillow fallback active)'),
-        ]));
+        addToolRow(
+          Boolean(mt.opencv.available),
+          'OpenCV (pixel clarity): ',
+          mt.opencv.available ? `v${mt.opencv.version} (LAB CLAHE + bilateral denoise ready)` : 'Not installed (Pillow fallback active)'
+        );
       }
       if (mt.numpy) {
-        engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
-          el('strong', { textContent: 'NumPy (pixel arrays): ' }),
-          document.createTextNode(mt.numpy.available ? `v${mt.numpy.version} (Ready)` : 'Not installed'),
-        ]));
+        addToolRow(
+          Boolean(mt.numpy.available),
+          'NumPy (pixel arrays): ',
+          mt.numpy.available ? `v${mt.numpy.version} (Ready)` : 'Not installed'
+        );
       }
       if (mt.pillow) {
-        engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
-          el('strong', { textContent: 'Pillow (image scaling): ' }),
-          document.createTextNode(`v${mt.pillow.version} (Ready)`),
-        ]));
+        addToolRow(
+          Boolean(mt.pillow.available),
+          'Pillow (image scaling): ',
+          `v${mt.pillow.version} (Ready)`
+        );
       }
       if (mt.ffmpeg) {
-        engDiv.appendChild(el('div', { className: 'notice-box', style: 'margin-top:8px;' }, [
-          el('strong', { textContent: 'FFmpeg (video clarity & scaling): ' }),
-          document.createTextNode(mt.ffmpeg.available ? 'Available (CAS + hqdn3d + unsharp)' : 'Missing (install ffmpeg for video processing)'),
-        ]));
+        addToolRow(
+          Boolean(mt.ffmpeg.available),
+          'FFmpeg (video clarity & scaling): ',
+          mt.ffmpeg.available ? 'Available (CAS + hqdn3d + unsharp)' : 'Missing (install ffmpeg for video processing)'
+        );
       }
     } catch (err) {
       showBanner(err.message, 'error');
@@ -1490,7 +1592,20 @@
     wireDropzone($('overview-dropzone'), $('overview-file-input'));
     wireDropzone($('ws-dropzone'), $('ws-file-input'));
 
+    for (const btn of document.querySelectorAll('#overview-preset-bar .seg-pill')) {
+      btn.addEventListener('click', () => {
+        state.pendingQuickPreset = {
+          mode: btn.dataset.quickMode || 'watermark',
+          clarity: btn.dataset.quickClarity || 'off',
+          imgRes: btn.dataset.quickImgRes || 'original',
+          vidRes: btn.dataset.quickVidRes || 'original',
+        };
+        $('overview-file-input').click();
+      });
+    }
+
     $('ws-submit-btn').addEventListener('click', submitWorkspaceJob);
+    $('ws-clear-file-btn').addEventListener('click', clearWorkspaceSelection);
     $('ws-open-log-btn').addEventListener('click', () => {
       if (state.activeJobId) openLogModal(state.activeJobId);
     });
@@ -1537,10 +1652,24 @@
 
     $('cancel-delete-btn').addEventListener('click', () => $('delete-modal').classList.add('hidden'));
     $('confirm-delete-btn').addEventListener('click', confirmDelete);
+
+    $('log-modal').addEventListener('click', (e) => {
+      if (e.target === $('log-modal')) closeLogModal();
+    });
+    $('delete-modal').addEventListener('click', (e) => {
+      if (e.target === $('delete-modal')) $('delete-modal').classList.add('hidden');
+    });
+    document.addEventListener('keydown', (e) => {
+      if (e.key === 'Escape') {
+        if (!$('log-modal').classList.contains('hidden')) closeLogModal();
+        if (!$('delete-modal').classList.contains('hidden')) $('delete-modal').classList.add('hidden');
+      }
+    });
   }
 
   initTheme();
   bindEvents();
   refreshHealth();
+  refreshSettings();
   refreshOverview();
 })();

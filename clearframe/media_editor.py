@@ -484,9 +484,12 @@ def edit_image(
         ).astype(np.uint8)
         rgb_clahe = cv2.cvtColor(cv2.merge((l_out, a_ch, b_ch)), cv2.COLOR_LAB2RGB)
         if clarity_cfg.clarity >= 0.4:
-            detail_img = cv2.detailEnhance(
-                rgb_clahe, sigma_s=8, sigma_r=min(0.35, 0.10 + clarity_cfg.clarity * 0.12)
+            # detailEnhance expects BGR channel order for accurate luminance weighting
+            bgr_clahe = cv2.cvtColor(rgb_clahe, cv2.COLOR_RGB2BGR)
+            detail_bgr = cv2.detailEnhance(
+                bgr_clahe, sigma_s=8, sigma_r=min(0.35, 0.10 + clarity_cfg.clarity * 0.12)
             )
+            detail_img = cv2.cvtColor(detail_bgr, cv2.COLOR_BGR2RGB)
             detail_mix = min(0.45, clarity_cfg.clarity * 0.28)
             rgb_clahe = np.clip(
                 rgb_clahe.astype(np.float32) * (1.0 - detail_mix)
@@ -645,7 +648,8 @@ def build_ffmpeg_edit_command(
         or clarity_cfg.saturation != 1.0
         or clarity_cfg.auto_tone
     ):
-        eq_b = max(-1.0, min(1.0, clarity_cfg.brightness - 1.0))
+        # eq brightness is additive [-1..1]; scale multiplicative-like UI input sensibly
+        eq_b = max(-0.5, min(0.5, (clarity_cfg.brightness - 1.0) * 0.35))
         eq_c = max(0.0, min(3.0, clarity_cfg.contrast))
         eq_s = max(0.0, min(3.0, clarity_cfg.saturation))
         eq_g = 0.96 if clarity_cfg.auto_tone else 1.0
@@ -696,12 +700,19 @@ def edit_video(
 
     opts = options or {}
     info = probe_media(input_path, "video")
-    has_audio = bool(info.get("has_audio", True))
+    speed = max(0.5, min(2.0, float(opts.get("speed") or 1.0)))
+    # Avoid adding -af atempo when ffprobe is unavailable/silent; -af without an audio stream fails.
+    has_audio = bool(info.get("has_audio", speed == 1.0))
     total_dur = float(info.get("duration") or 0.0)
 
     start_sec = float(opts["trim_start"]) if opts.get("trim_start") not in (None, "") else 0.0
+    if total_dur > 0 and start_sec >= total_dur:
+        return EngineResult(
+            status="failed",
+            exit_code=1,
+            message=f"Trim start ({start_sec:.2f}s) exceeds video duration ({total_dur:.2f}s).",
+        )
     end_sec = float(opts["trim_end"]) if opts.get("trim_end") not in (None, "") else total_dur
-    speed = max(0.5, min(2.0, float(opts.get("speed") or 1.0)))
     effective_dur = max(0.1, (end_sec - start_sec) / speed) if total_dur > 0 else 0.0
 
     cmd = build_ffmpeg_edit_command(

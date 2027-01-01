@@ -43,6 +43,7 @@ from clearframe.engines import (
 )
 from clearframe.jobs import JobManager
 from clearframe.media_editor import (
+    CLARITY_PRESETS,
     get_media_tools_status,
     probe_media,
     resolve_output_ext,
@@ -54,6 +55,7 @@ _REGION_RE = re.compile(r"^(?:\d+,\d+,\d+,\d+|br:auto|br:(?:\d+,\d+|auto),\d+,\d
 
 _MIME_MAP = {
     ".jpg": "image/jpeg",
+    ".jpeg": "image/jpeg",
     ".png": "image/png",
     ".webp": "image/webp",
     ".bmp": "image/bmp",
@@ -274,26 +276,26 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
             "jobs_dir": str(p.jobs_dir),
             "engines": get_engines_status(p),
             "media_tools": get_media_tools_status(),
+            "clarity_presets": CLARITY_PRESETS,
         }
 
     @app.post("/api/settings")
     def update_settings_route(payload: dict[str, Any], request: Request) -> dict[str, Any]:
         p = _paths(request)
-        if "image" in payload and isinstance(payload["image"], dict):
-            try:
-                payload["image"] = ImageJobOptions(**payload["image"]).model_dump()
-            except ValidationError as exc:
-                raise HTTPException(status_code=400, detail=json.loads(exc.json())) from exc
-        if "video" in payload and isinstance(payload["video"], dict):
-            try:
-                payload["video"] = VideoJobOptions(**payload["video"]).model_dump()
-            except ValidationError as exc:
-                raise HTTPException(status_code=400, detail=json.loads(exc.json())) from exc
-        if "edit" in payload and isinstance(payload["edit"], dict):
-            try:
-                payload["edit"] = EditOptions(**payload["edit"]).model_dump()
-            except ValidationError as exc:
-                raise HTTPException(status_code=400, detail=json.loads(exc.json())) from exc
+        for section, model_cls in (
+            ("image", ImageJobOptions),
+            ("video", VideoJobOptions),
+            ("edit", EditOptions),
+        ):
+            if section in payload:
+                if not isinstance(payload[section], dict):
+                    raise HTTPException(
+                        status_code=400, detail=f"'{section}' settings must be a JSON object."
+                    )
+                try:
+                    payload[section] = model_cls(**payload[section]).model_dump()
+                except ValidationError as exc:
+                    raise HTTPException(status_code=400, detail=json.loads(exc.json())) from exc
         updated = save_settings(payload, p)
         return {"settings": updated}
 
@@ -330,7 +332,7 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
 
         total_size = 0
         sha = hashlib.sha256()
-        first_chunk = b""
+        header_buf = bytearray()
         detected: tuple[str, str] | None = None
 
         try:
@@ -339,10 +341,12 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
                     chunk = await file.read(1024 * 1024)
                     if not chunk:
                         break
-                    if not first_chunk:
-                        first_chunk = chunk[:128]
-                        detected = detect_media_magic(first_chunk)
-                        if detected is None:
+                    if detected is None and len(header_buf) < 128:
+                        need = 128 - len(header_buf)
+                        header_buf.extend(chunk[:need])
+                        detected = detect_media_magic(bytes(header_buf))
+                        # Only reject before receiving at least 12 header bytes if unambiguous
+                        if detected is None and len(header_buf) >= 12:
                             raise HTTPException(
                                 status_code=400,
                                 detail=(
@@ -351,18 +355,37 @@ def create_app(paths: AppPaths | None = None) -> FastAPI:
                                 ),
                             )
                     total_size += len(chunk)
-                    limit = MAX_IMAGE_BYTES if detected[0] == "image" else MAX_VIDEO_BYTES
+                    limit = (
+                        MAX_IMAGE_BYTES if detected and detected[0] == "image" else MAX_VIDEO_BYTES
+                    )
                     if total_size > limit:
                         limit_mb = limit // (1024 * 1024)
+                        kind = detected[0] if detected else "media"
                         raise HTTPException(
                             status_code=413,
-                            detail=f"File exceeds {limit_mb} MB limit for {detected[0]} files.",
+                            detail=f"File exceeds {limit_mb} MB limit for {kind} files.",
                         )
                     sha.update(chunk)
                     out_fh.write(chunk)
 
-            if total_size == 0 or detected is None:
+            if total_size == 0:
                 raise HTTPException(status_code=400, detail="Uploaded file is empty.")
+            if detected is None:
+                detected = detect_media_magic(bytes(header_buf))
+            if detected is None:
+                raise HTTPException(
+                    status_code=400,
+                    detail=(
+                        "Unsupported file format. Supported: JPG, PNG, WebP, "
+                        "BMP images and MP4, MOV, MKV videos."
+                    ),
+                )
+            if detected[0] == "image" and total_size > MAX_IMAGE_BYTES:
+                limit_mb = MAX_IMAGE_BYTES // (1024 * 1024)
+                raise HTTPException(
+                    status_code=413,
+                    detail=f"File exceeds {limit_mb} MB limit for image files.",
+                )
 
             media_type, canonical_ext = detected
             if media_type == "image":
