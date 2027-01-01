@@ -2,6 +2,11 @@
 
 All notable changes to **GeminiClearFrame** are documented in this file.
 
+## [Unreleased]
+
+### Added
+- Pending changes for the next release.
+
 ## [0.1.0] - 2027-01-01
 
 ### Added
