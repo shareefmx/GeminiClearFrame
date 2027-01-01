@@ -43,6 +43,7 @@ npm run build
 
 ## Pull Request Guidelines
 
+- Create a focused branch (`feat/...`, `fix/...`, `docs/...`) and sign off commits with `git commit -s` (DCO).
 - Keep backend processing local-first, offline-capable, and bound strictly to localhost (`127.0.0.1` / `localhost` / `::1`).
 - Never overwrite original user media or silently destroy C2PA Content Credentials.
 - Never alter or remove invisible provenance signals such as SynthID.
