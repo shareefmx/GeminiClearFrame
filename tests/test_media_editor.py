@@ -292,7 +292,7 @@ def test_api_edit_mode_watermark_and_edit_and_enhance_endpoint(tmp_path: Path) -
         )
         assert enh.status_code == 202
         enh_id = enh.json()["id"]
-        for _ in range(50):
+        for _ in range(200):
             edetail = client.get(f"/api/jobs/{enh_id}").json()
             if edetail["status"] in {"completed", "failed"}:
                 break

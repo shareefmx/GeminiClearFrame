@@ -551,27 +551,38 @@ def edit_image(
         clahe = cv2.createCLAHE(clipLimit=min(3.0, clip_lim), tileGridSize=(8, 8))
         l_clahe = clahe.apply(l_ch)
         clahe_blend = min(0.55, 0.20 + clarity_cfg.clarity * 0.25)
-        l_out = np.clip(
-            l_ch.astype(np.float32) * (1.0 - clahe_blend)
-            + l_clahe.astype(np.float32) * clahe_blend,
-            0,
-            255,
-        ).astype(np.uint8)
+        l_out = cv2.addWeighted(l_ch, 1.0 - clahe_blend, l_clahe, clahe_blend, 0.0)
         rgb_clahe = cv2.cvtColor(cv2.merge((l_out, a_ch, b_ch)), cv2.COLOR_LAB2RGB)
         if clarity_cfg.clarity >= 0.4:
-            # detailEnhance expects BGR channel order for accurate luminance weighting
+            # detailEnhance expects BGR channel order for accurate luminance weighting.
+            # On >2K images, compute residual detail at capped resolution to keep 4K RAM/CPU low.
             bgr_clahe = cv2.cvtColor(rgb_clahe, cv2.COLOR_RGB2BGR)
-            detail_bgr = cv2.detailEnhance(
-                bgr_clahe, sigma_s=8, sigma_r=min(0.35, 0.10 + clarity_cfg.clarity * 0.12)
-            )
-            detail_img = cv2.cvtColor(detail_bgr, cv2.COLOR_BGR2RGB)
+            h_img, w_img = bgr_clahe.shape[:2]
+            sigma_r = min(0.35, 0.10 + clarity_cfg.clarity * 0.12)
             detail_mix = min(0.45, clarity_cfg.clarity * 0.28)
-            rgb_clahe = np.clip(
-                rgb_clahe.astype(np.float32) * (1.0 - detail_mix)
-                + detail_img.astype(np.float32) * detail_mix,
-                0,
-                255,
-            ).astype(np.uint8)
+            if max(h_img, w_img) > 2048:
+                scale = 2048.0 / max(h_img, w_img)
+                sw, sh = max(2, int(round(w_img * scale))), max(2, int(round(h_img * scale)))
+                bgr_small = cv2.resize(bgr_clahe, (sw, sh), interpolation=cv2.INTER_AREA)
+                det_small = cv2.detailEnhance(bgr_small, sigma_s=8, sigma_r=sigma_r)
+                delta_small = det_small.astype(np.int16) - bgr_small.astype(np.int16)
+                delta_full = cv2.resize(
+                    delta_small.astype(np.float32),
+                    (w_img, h_img),
+                    interpolation=cv2.INTER_LINEAR,
+                )
+                rgb_delta = cv2.cvtColor(delta_full, cv2.COLOR_BGR2RGB)
+                rgb_clahe = np.clip(
+                    rgb_clahe.astype(np.float32) + rgb_delta * detail_mix,
+                    0,
+                    255,
+                ).astype(np.uint8)
+            else:
+                detail_bgr = cv2.detailEnhance(bgr_clahe, sigma_s=8, sigma_r=sigma_r)
+                detail_img = cv2.cvtColor(detail_bgr, cv2.COLOR_BGR2RGB)
+                rgb_clahe = cv2.addWeighted(
+                    rgb_clahe, 1.0 - detail_mix, detail_img, detail_mix, 0.0
+                )
         rgb = Image.fromarray(rgb_clahe, mode="RGB")
     elif clarity_cfg.auto_tone:
         toned = ImageOps.autocontrast(rgb, cutoff=0.5)
