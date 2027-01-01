@@ -3,6 +3,7 @@ from __future__ import annotations
 import json
 import shutil
 import subprocess
+import threading
 from collections.abc import Callable
 from dataclasses import dataclass
 from functools import lru_cache
@@ -20,7 +21,11 @@ except ImportError:  # pragma: no cover
     np = None  # type: ignore[assignment]
 
 from clearframe.config import SUBPROCESS_TIMEOUT_VIDEO
-from clearframe.engines import EngineError, EngineResult, _preserve_metadata, apply_custom_metadata
+from clearframe.engines import (
+    EngineError,
+    EngineResult,
+    _finalize_output_metadata,
+)
 
 LogCallback = Callable[[str, str, int | None], None]
 
@@ -53,6 +58,7 @@ CLARITY_PRESETS: dict[str, dict[str, Any]] = {
         "contrast": 1.0,
         "brightness": 1.0,
         "saturation": 1.0,
+        "exposure": 0.0,
         "denoise": "off",
         "auto_tone": False,
     },
@@ -62,6 +68,7 @@ CLARITY_PRESETS: dict[str, dict[str, Any]] = {
         "contrast": 1.06,
         "brightness": 1.0,
         "saturation": 1.04,
+        "exposure": 0.0,
         "denoise": "light",
         "auto_tone": False,
     },
@@ -71,6 +78,7 @@ CLARITY_PRESETS: dict[str, dict[str, Any]] = {
         "contrast": 1.12,
         "brightness": 1.02,
         "saturation": 1.08,
+        "exposure": 0.0,
         "denoise": "light",
         "auto_tone": True,
     },
@@ -80,6 +88,7 @@ CLARITY_PRESETS: dict[str, dict[str, Any]] = {
         "contrast": 1.18,
         "brightness": 1.03,
         "saturation": 1.12,
+        "exposure": 0.0,
         "denoise": "medium",
         "auto_tone": True,
     },
@@ -89,6 +98,7 @@ CLARITY_PRESETS: dict[str, dict[str, Any]] = {
         "contrast": 1.16,
         "brightness": 1.02,
         "saturation": 1.24,
+        "exposure": 0.0,
         "denoise": "light",
         "auto_tone": True,
     },
@@ -116,6 +126,7 @@ class ResolvedClarity:
     contrast: float
     brightness: float
     saturation: float
+    exposure: float
     denoise: str
     auto_tone: bool
 
@@ -160,6 +171,7 @@ def resolve_clarity_settings(options: dict[str, Any] | None) -> ResolvedClarity:
             contrast=float(base["contrast"]),
             brightness=float(base["brightness"]),
             saturation=float(base["saturation"]),
+            exposure=max(-2.0, min(2.0, float(opts.get("exposure", 0.0) or 0.0))),
             denoise=str(base["denoise"]),
             auto_tone=bool(base["auto_tone"]),
         )
@@ -169,6 +181,7 @@ def resolve_clarity_settings(options: dict[str, Any] | None) -> ResolvedClarity:
         contrast=max(0.5, min(2.0, float(opts.get("contrast", 1.0) or 1.0))),
         brightness=max(0.5, min(2.0, float(opts.get("brightness", 1.0) or 1.0))),
         saturation=max(0.0, min(2.0, float(opts.get("saturation", 1.0) or 1.0))),
+        exposure=max(-2.0, min(2.0, float(opts.get("exposure", 0.0) or 0.0))),
         denoise=str(opts.get("denoise") or "off").lower(),
         auto_tone=bool(opts.get("auto_tone", False)),
     )
@@ -185,6 +198,7 @@ def has_active_edit_options(options: dict[str, Any] | None) -> bool:
         or clarity.contrast != 1.0
         or clarity.brightness != 1.0
         or clarity.saturation != 1.0
+        or clarity.exposure != 0.0
         or clarity.denoise != "off"
         or clarity.auto_tone
     ):
@@ -193,6 +207,8 @@ def has_active_edit_options(options: dict[str, Any] | None) -> bool:
         return True
     if str(options.get("aspect_ratio") or "original").lower() != "original":
         return True
+    if options.get("crop_w") is not None and options.get("crop_h") is not None:
+        return True
     if int(options.get("rotate") or 0) in {90, 180, 270}:
         return True
     if bool(options.get("flip_h")) or bool(options.get("flip_v")):
@@ -200,6 +216,10 @@ def has_active_edit_options(options: dict[str, Any] | None) -> bool:
     if options.get("trim_start") is not None or options.get("trim_end") is not None:
         return True
     if float(options.get("speed") or 1.0) != 1.0:
+        return True
+    if str(options.get("video_codec") or "auto").lower() not in {"auto", ""}:
+        return True
+    if options.get("preserve_audio") is False:
         return True
     fmt = str(options.get("output_format") or "original").lower()
     return fmt != "original"
@@ -314,7 +334,8 @@ def probe_media(path: Path, media_type: str) -> dict[str, Any]:
     streams = parsed.get("streams") or []
     fmt = parsed.get("format") or {}
     video_stream = next((s for s in streams if s.get("codec_type") == "video"), None)
-    has_audio = any(s.get("codec_type") == "audio" for s in streams)
+    audio_stream = next((s for s in streams if s.get("codec_type") == "audio"), None)
+    has_audio = audio_stream is not None
     info: dict[str, Any] = {
         "has_audio": has_audio,
         "format": str(fmt.get("format_name") or path.suffix.lstrip(".")).split(",")[0].upper(),
@@ -325,6 +346,16 @@ def probe_media(path: Path, media_type: str) -> dict[str, Any]:
         info["codec"] = video_stream.get("codec_name")
         raw_rate = video_stream.get("avg_frame_rate") or video_stream.get("r_frame_rate")
         info["fps"] = _parse_fps(raw_rate)
+    if audio_stream:
+        info["audio_codec"] = audio_stream.get("codec_name")
+        info["audio_channels"] = audio_stream.get("channels")
+        info["sample_rate"] = audio_stream.get("sample_rate")
+    raw_bit_rate = fmt.get("bit_rate")
+    try:
+        if raw_bit_rate is not None:
+            info["bitrate_kbps"] = round(int(raw_bit_rate) / 1000)
+    except (TypeError, ValueError):
+        pass
     raw_dur = (video_stream or {}).get("duration") or fmt.get("duration")
     try:
         if raw_dur is not None:
@@ -352,8 +383,36 @@ def _center_crop_image(img: Image.Image, aspect_ratio: str) -> Image.Image:
     return img.crop((0, top, w, top + new_h))
 
 
-def _save_pillow_image(img: Image.Image, output_path: Path) -> None:
+def _custom_crop_image(img: Image.Image, opts: dict[str, Any]) -> Image.Image:
+    cx = opts.get("crop_x")
+    cy = opts.get("crop_y")
+    cw = opts.get("crop_w")
+    ch = opts.get("crop_h")
+    if cx is None or cy is None or cw is None or ch is None:
+        return img
+    w, h = img.size
+    x0 = max(0, min(w - 2, int(round(float(cx) * w))))
+    y0 = max(0, min(h - 2, int(round(float(cy) * h))))
+    x1 = max(x0 + 2, min(w, int(round((float(cx) + float(cw)) * w))))
+    y1 = max(y0 + 2, min(h, int(round((float(cy) + float(ch)) * h))))
+    return img.crop((x0, y0, x1, y1))
+
+
+def _save_pillow_image(
+    img: Image.Image,
+    output_path: Path,
+    *,
+    icc_profile: bytes | None = None,
+    quality: int = 94,
+) -> None:
     ext = output_path.suffix.lower()
+    q = max(50, min(100, int(quality)))
+    tmp_path = output_path.with_name(f"stage_{output_path.stem}{output_path.suffix}")
+    tmp_path.unlink(missing_ok=True)
+    extra: dict[str, Any] = {}
+    if icc_profile:
+        extra["icc_profile"] = icc_profile
+
     if ext in {".jpg", ".jpeg"}:
         if img.mode in {"RGBA", "LA"}:
             bg = Image.new("RGB", img.size, (255, 255, 255))
@@ -361,19 +420,20 @@ def _save_pillow_image(img: Image.Image, output_path: Path) -> None:
             img = bg
         elif img.mode != "RGB":
             img = img.convert("RGB")
-        img.save(output_path, format="JPEG", quality=95, subsampling=0, optimize=True)
+        img.save(tmp_path, format="JPEG", quality=q, subsampling=0, optimize=True, **extra)
     elif ext == ".webp":
         if img.mode not in {"RGB", "RGBA"}:
             img = img.convert("RGBA" if "A" in img.getbands() else "RGB")
-        img.save(output_path, format="WEBP", quality=94, method=6)
+        img.save(tmp_path, format="WEBP", quality=q, method=6, **extra)
     elif ext == ".bmp":
         if img.mode != "RGB":
             img = img.convert("RGB")
-        img.save(output_path, format="BMP")
+        img.save(tmp_path, format="BMP")
     else:
         if img.mode == "P":
             img = img.convert("RGBA" if "transparency" in img.info else "RGB")
-        img.save(output_path, format="PNG", optimize=True)
+        img.save(tmp_path, format="PNG", optimize=True, **extra)
+    tmp_path.replace(output_path)
 
 
 def edit_image(
@@ -381,20 +441,26 @@ def edit_image(
     output_path: Path,
     options: dict[str, Any] | None = None,
     on_log: LogCallback | None = None,
+    cancel_event: threading.Event | None = None,
 ) -> EngineResult:
     """Apply editing, resolution scaling (480p-2160p), and clarity enhancement via Pillow."""
     opts = options or {}
+    if cancel_event and cancel_event.is_set():
+        return EngineResult(status="cancelled", exit_code=-2, message="Job cancelled by user.")
+
     clarity_cfg = resolve_clarity_settings(opts)
     resolution = str(opts.get("resolution") or "original").lower()
     aspect_ratio = str(opts.get("aspect_ratio") or "original").lower()
     rotate = int(opts.get("rotate") or 0)
     flip_h = bool(opts.get("flip_h", False))
     flip_v = bool(opts.get("flip_v", False))
+    image_quality = int(opts.get("image_quality") or 94)
 
     if on_log:
         on_log("info", f"Loading image in Pillow ({input_path.name}).", 25)
 
     with Image.open(input_path) as raw_img:
+        icc_profile = raw_img.info.get("icc_profile")
         img = ImageOps.exif_transpose(raw_img)
         has_alpha = "A" in img.getbands() or (img.mode == "P" and "transparency" in img.info)
         if has_alpha:
@@ -405,13 +471,19 @@ def edit_image(
             alpha_channel = None
             rgb = img.convert("RGB")
 
-    # 1. Crop aspect ratio
+    # 1. Manual custom crop & aspect ratio crop
+    rgb = _custom_crop_image(rgb, opts)
+    if alpha_channel is not None:
+        alpha_channel = _custom_crop_image(alpha_channel, opts)
     if aspect_ratio in ASPECT_RATIOS:
         rgb = _center_crop_image(rgb, aspect_ratio)
         if alpha_channel is not None:
             alpha_channel = _center_crop_image(alpha_channel, aspect_ratio)
         if on_log:
             on_log("info", f"Cropped image to {aspect_ratio} ({rgb.width}x{rgb.height}).", 40)
+
+    if cancel_event and cancel_event.is_set():
+        return EngineResult(status="cancelled", exit_code=-2, message="Job cancelled by user.")
 
     # 2. Flip and rotate
     if flip_h:
@@ -467,6 +539,9 @@ def edit_image(
                 70,
             )
 
+    if cancel_event and cancel_event.is_set():
+        return EngineResult(status="cancelled", exit_code=-2, message="Job cancelled by user.")
+
     # 5. Pixel-level clarity (LAB CLAHE + detail enhance + unsharp) & tonal tuning
     if (clarity_cfg.auto_tone or clarity_cfg.clarity > 0.0) and cv2 is not None and np is not None:
         arr = np.array(rgb)
@@ -502,6 +577,14 @@ def edit_image(
         toned = ImageOps.autocontrast(rgb, cutoff=0.5)
         rgb = Image.blend(rgb, toned, 0.4)
 
+    if clarity_cfg.exposure != 0.0:
+        gain = 2.0**clarity_cfg.exposure
+        if np is not None:
+            exp_arr = np.clip(np.array(rgb, dtype=np.float32) * gain, 0.0, 255.0).astype(np.uint8)
+            rgb = Image.fromarray(exp_arr, mode="RGB")
+        else:
+            rgb = ImageEnhance.Brightness(rgb).enhance(gain)
+
     if clarity_cfg.clarity > 0.0:
         detail_pct = max(1, int(round(clarity_cfg.clarity * 95)))
         micro_pct = max(1, int(round(clarity_cfg.clarity * 22)))
@@ -517,7 +600,10 @@ def edit_image(
         rgb = ImageEnhance.Color(rgb).enhance(clarity_cfg.saturation)
 
     if on_log and (
-        clarity_cfg.clarity > 0.0 or clarity_cfg.sharpness != 1.0 or clarity_cfg.auto_tone
+        clarity_cfg.clarity > 0.0
+        or clarity_cfg.sharpness != 1.0
+        or clarity_cfg.auto_tone
+        or clarity_cfg.exposure != 0.0
     ):
         engine_note = "OpenCV LAB CLAHE + Pillow" if cv2 is not None else "Pillow"
         on_log("info", f"Applied pixel clarity & detail enhancement ({engine_note}).", 85)
@@ -527,15 +613,13 @@ def edit_image(
         final_img = rgb.copy()
         final_img.putalpha(alpha_channel)
 
-    _save_pillow_image(final_img, output_path)
-    preserved = _preserve_metadata(input_path, output_path, "image")
-    custom_meta = opts.get("metadata") if isinstance(opts, dict) else None
-    if (
-        isinstance(custom_meta, dict)
-        and any(str(v or "").strip() for v in custom_meta.values())
-        and apply_custom_metadata(output_path, "image", custom_meta)
-    ):
-        preserved = True
+    _save_pillow_image(
+        final_img,
+        output_path,
+        icc_profile=icc_profile,
+        quality=image_quality,
+    )
+    preserved = _finalize_output_metadata(input_path, output_path, "image", opts, on_log)
 
     if on_log:
         on_log(
@@ -567,14 +651,18 @@ def _ffmpeg_supports_cas(ffmpeg_bin: str) -> bool:
         return False
 
 
+_AUDIO_COPY_SAFE = {"aac", "mp3", "alac", "ac3", "eac3", "pcm_s16le", "pcm_s24le"}
+
+
 def build_ffmpeg_edit_command(
     ffmpeg_bin: str,
     input_path: Path,
     output_path: Path,
     options: dict[str, Any] | None = None,
     has_audio: bool = True,
+    audio_codec: str | None = None,
 ) -> list[str]:
-    """Build a safe, validated FFmpeg command for short video editing and enhancement."""
+    """Build a safe, validated FFmpeg command for video editing, codec choice & enhancement."""
     opts = options or {}
     clarity_cfg = resolve_clarity_settings(opts)
     resolution = str(opts.get("resolution") or "original").lower()
@@ -583,6 +671,12 @@ def build_ffmpeg_edit_command(
     flip_h = bool(opts.get("flip_h", False))
     flip_v = bool(opts.get("flip_v", False))
     speed = max(0.5, min(2.0, float(opts.get("speed") or 1.0)))
+    preserve_audio = opts.get("preserve_audio", True) is not False
+    video_codec = str(opts.get("video_codec") or "auto").lower()
+    crf = max(12, min(35, int(opts.get("video_crf") or 18)))
+    preset = str(opts.get("video_preset") or "medium").lower()
+    if preset not in {"ultrafast", "veryfast", "fast", "medium", "slow"}:
+        preset = "medium"
 
     trim_start = opts.get("trim_start")
     trim_end = opts.get("trim_end")
@@ -606,9 +700,16 @@ def build_ffmpeg_edit_command(
 
     vfilters: list[str] = []
 
+    cx, cy, cw, ch = opts.get("crop_x"), opts.get("crop_y"), opts.get("crop_w"), opts.get("crop_h")
+    if cx is not None and cy is not None and cw is not None and ch is not None:
+        vfilters.append(
+            f"crop='trunc(iw*{float(cw):.4f}/2)*2':'trunc(ih*{float(ch):.4f}/2)*2':"
+            f"'trunc(iw*{float(cx):.4f}/2)*2':'trunc(ih*{float(cy):.4f}/2)*2'"
+        )
+
     if aspect_ratio in ASPECT_RATIOS:
         rw, rh = ASPECT_RATIOS[aspect_ratio]
-        vfilters.append(f"crop='trunc(min(iw,ih*{rw}/{rh})/2)*2':'trunc(min(ih,iw*{rh}/{rw})/2)*2'")
+        vfilters.append(f"crop='trunc(min(iw,ih*{rw}/{rh})/2)*2':'trunc(min(ih,iw*{rw}/{rw})/2)*2'")
 
     if flip_h:
         vfilters.append("hflip")
@@ -639,17 +740,20 @@ def build_ffmpeg_edit_command(
             f"'if(gte(iw,ih),{target},trunc((ih*{target}/iw+1)/2)*2)':flags=lanczos"
         )
     else:
-        # Ensure even dimensions required by H.264 yuv420p
+        # Ensure even dimensions required by H.264/HEVC yuv420p
         vfilters.append("scale=trunc(iw/2)*2:trunc(ih/2)*2")
 
     if (
         clarity_cfg.contrast != 1.0
         or clarity_cfg.brightness != 1.0
         or clarity_cfg.saturation != 1.0
+        or clarity_cfg.exposure != 0.0
         or clarity_cfg.auto_tone
     ):
-        # eq brightness is additive [-1..1]; scale multiplicative-like UI input sensibly
-        eq_b = max(-0.5, min(0.5, (clarity_cfg.brightness - 1.0) * 0.35))
+        eq_b = max(
+            -0.75,
+            min(0.75, (clarity_cfg.brightness - 1.0) * 0.35 + clarity_cfg.exposure * 0.25),
+        )
         eq_c = max(0.0, min(3.0, clarity_cfg.contrast))
         eq_s = max(0.0, min(3.0, clarity_cfg.saturation))
         eq_g = 0.96 if clarity_cfg.auto_tone else 1.0
@@ -668,14 +772,56 @@ def build_ffmpeg_edit_command(
     if speed != 1.0:
         vfilters.append(f"setpts={1.0 / speed:.4f}*PTS")
 
-    cmd.extend(["-vf", ",".join(vfilters)])
-    cmd.extend(["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p"])
+    can_stream_copy = (
+        video_codec == "copy"
+        and speed == 1.0
+        and resolution == "original"
+        and aspect_ratio == "original"
+        and cx is None
+        and rotate == 0
+        and not flip_h
+        and not flip_v
+        and clarity_cfg.clarity == 0.0
+        and clarity_cfg.sharpness == 1.0
+        and clarity_cfg.contrast == 1.0
+        and clarity_cfg.brightness == 1.0
+        and clarity_cfg.saturation == 1.0
+        and clarity_cfg.exposure == 0.0
+        and clarity_cfg.denoise == "off"
+        and not clarity_cfg.auto_tone
+    )
 
-    if has_audio:
-        if speed != 1.0:
-            cmd.extend(["-af", f"atempo={speed:.4f}", "-c:a", "aac", "-b:a", "192k"])
+    if can_stream_copy:
+        cmd.extend(["-c:v", "copy"])
+    elif video_codec == "hevc":
+        cmd.extend(["-c:v", "libx265", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p"])
+    elif video_codec == "vp9":
+        cmd.extend(["-c:v", "libvpx-vp9", "-b:v", "0", "-crf", str(min(45, crf + 10))])
+    else:
+        cmd.extend(["-vf", ",".join(vfilters)])
+        cmd.extend(["-c:v", "libx264", "-preset", preset, "-crf", str(crf), "-pix_fmt", "yuv420p"])
+
+    if not can_stream_copy and video_codec in {"hevc", "vp9"}:
+        # Insert -vf right before -c:v
+        cv_idx = cmd.index("-c:v")
+        cmd[cv_idx:cv_idx] = ["-vf", ",".join(vfilters)]
+
+    if not preserve_audio:
+        cmd.append("-an")
+    elif has_audio:
+        out_ext = output_path.suffix.lower()
+        codec_low = (audio_codec or "").lower()
+        can_copy_audio = speed == 1.0 and (
+            out_ext == ".mkv" or (codec_low in _AUDIO_COPY_SAFE and video_codec != "vp9")
+        )
+        if can_copy_audio:
+            cmd.extend(["-c:a", "copy"])
+        elif speed != 1.0:
+            a_enc = "libopus" if video_codec == "vp9" else "aac"
+            cmd.extend(["-af", f"atempo={speed:.4f}", "-c:a", a_enc, "-b:a", "192k"])
         else:
-            cmd.extend(["-c:a", "aac", "-b:a", "192k"])
+            a_enc = "libopus" if video_codec == "vp9" else "aac"
+            cmd.extend(["-c:a", a_enc, "-b:a", "192k"])
 
     if output_path.suffix.lower() in {".mp4", ".mov"}:
         cmd.extend(["-movflags", "+faststart"])
@@ -689,8 +835,10 @@ def edit_video(
     output_path: Path,
     options: dict[str, Any] | None = None,
     on_log: LogCallback | None = None,
+    cancel_event: threading.Event | None = None,
+    on_process: Callable[[subprocess.Popen[str] | None], None] | None = None,
 ) -> EngineResult:
-    """Apply short video editing, clarity enhancement, and 480p-2160p scaling via FFmpeg."""
+    """Apply video editing, clarity enhancement, and 480p-2160p scaling via FFmpeg."""
     ffmpeg_bin = shutil.which("ffmpeg")
     if not ffmpeg_bin:
         raise EngineError(
@@ -698,11 +846,15 @@ def edit_video(
             "Install FFmpeg and ensure it is on PATH."
         )
 
+    if cancel_event and cancel_event.is_set():
+        return EngineResult(status="cancelled", exit_code=-2, message="Job cancelled by user.")
+
     opts = options or {}
     info = probe_media(input_path, "video")
     speed = max(0.5, min(2.0, float(opts.get("speed") or 1.0)))
     # Avoid adding -af atempo when ffprobe is unavailable/silent; -af without an audio stream fails.
     has_audio = bool(info.get("has_audio", speed == 1.0))
+    audio_codec = str(info.get("audio_codec") or "") or None
     total_dur = float(info.get("duration") or 0.0)
 
     start_sec = float(opts["trim_start"]) if opts.get("trim_start") not in (None, "") else 0.0
@@ -715,12 +867,16 @@ def edit_video(
     end_sec = float(opts["trim_end"]) if opts.get("trim_end") not in (None, "") else total_dur
     effective_dur = max(0.1, (end_sec - start_sec) / speed) if total_dur > 0 else 0.0
 
+    stage_out = output_path.with_name(f"stage_{output_path.stem}{output_path.suffix}")
+    stage_out.unlink(missing_ok=True)
+
     cmd = build_ffmpeg_edit_command(
         ffmpeg_bin=ffmpeg_bin,
         input_path=input_path,
-        output_path=output_path,
+        output_path=stage_out,
         options=opts,
         has_audio=has_audio,
+        audio_codec=audio_codec,
     )
 
     if on_log:
@@ -735,11 +891,16 @@ def edit_video(
         shell=False,
         cwd=str(output_path.parent),
     )
+    if on_process:
+        on_process(proc)
 
     last_pct = 20
     try:
         if proc.stdout is not None:
             for raw_line in proc.stdout:
+                if cancel_event and cancel_event.is_set():
+                    proc.terminate()
+                    break
                 line = raw_line.strip()
                 if line.startswith("out_time_us=") and effective_dur > 0 and on_log:
                     try:
@@ -757,21 +918,23 @@ def edit_video(
     except subprocess.TimeoutExpired:
         proc.kill()
         proc.wait()
+        stage_out.unlink(missing_ok=True)
         return EngineResult(
             status="failed",
             exit_code=-1,
             message=f"Video editor timed out after {SUBPROCESS_TIMEOUT_VIDEO} seconds.",
         )
+    finally:
+        if on_process:
+            on_process(None)
 
-    if exit_code == 0 and output_path.is_file() and output_path.stat().st_size > 0:
-        preserved = _preserve_metadata(input_path, output_path, "video")
-        custom_meta = opts.get("metadata") if isinstance(opts, dict) else None
-        if (
-            isinstance(custom_meta, dict)
-            and any(str(v or "").strip() for v in custom_meta.values())
-            and apply_custom_metadata(output_path, "video", custom_meta)
-        ):
-            preserved = True
+    if cancel_event and cancel_event.is_set():
+        stage_out.unlink(missing_ok=True)
+        return EngineResult(status="cancelled", exit_code=-2, message="Job cancelled by user.")
+
+    if exit_code == 0 and stage_out.is_file() and stage_out.stat().st_size > 0:
+        stage_out.replace(output_path)
+        preserved = _finalize_output_metadata(input_path, output_path, "video", opts, on_log)
 
         out_info = probe_media(output_path, "video")
         dims = (
@@ -788,6 +951,7 @@ def edit_video(
             metadata_preserved=preserved,
         )
 
+    stage_out.unlink(missing_ok=True)
     lines = stderr_out.strip().splitlines()
     err_msg = lines[-1] if lines else f"FFmpeg exited {exit_code}"
     return EngineResult(status="failed", exit_code=exit_code, message=err_msg)
@@ -799,8 +963,19 @@ def run_media_edit(
     output_path: Path,
     options: dict[str, Any] | None = None,
     on_log: LogCallback | None = None,
+    cancel_event: threading.Event | None = None,
+    on_process: Callable[[subprocess.Popen[Any] | None], None] | None = None,
 ) -> EngineResult:
     """Dispatch editing & enhancement to the image (Pillow) or video (FFmpeg) backend."""
     if media_type == "image":
-        return edit_image(input_path, output_path, options, on_log=on_log)
-    return edit_video(input_path, output_path, options, on_log=on_log)
+        return edit_image(
+            input_path, output_path, options, on_log=on_log, cancel_event=cancel_event
+        )
+    return edit_video(
+        input_path,
+        output_path,
+        options,
+        on_log=on_log,
+        cancel_event=cancel_event,
+        on_process=on_process,
+    )

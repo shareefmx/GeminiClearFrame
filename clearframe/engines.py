@@ -11,6 +11,7 @@ import struct
 import subprocess
 import sys
 import tempfile
+import threading
 import zipfile
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -31,6 +32,14 @@ _REGION_RE = re.compile(r"^(?:\d+,\d+,\d+,\d+|br:auto|br:(?:\d+,\d+|auto),\d+,\d
 _PROGRESS_RE = re.compile(r"(\d{1,3})%\s*\((\d+)/(\d+)\)")
 _ANSI_RE = re.compile(r"\x1b\[[0-9;]*[A-Za-z]")
 _MATCHED_FRAMES_RE = re.compile(r"(\d+)/(\d+)\s+frames")
+_DETECT_SCORES_RE = re.compile(
+    r"spatial=([-0-9.]+),\s*grad=([-0-9.]+),\s*var=([-0-9.]+)\s*->\s*conf=([-0-9.]+)"
+)
+_REMOVING_RE = re.compile(
+    r"Removing watermark at \((\d+),\s*(\d+)\) with (\d+x\d+) alpha map "
+    r"\(size:\s*([^,]+),\s*variant:\s*([^)]+)\)"
+)
+_CONF_PCT_RE = re.compile(r"\((\d+)%\s+confidence\)")
 
 
 class EngineError(RuntimeError):
@@ -49,10 +58,11 @@ class PlatformAsset:
 
 @dataclass(frozen=True)
 class EngineResult:
-    status: str  # "completed" | "skipped" | "failed"
+    status: str  # "completed" | "skipped" | "failed" | "cancelled"
     exit_code: int
     message: str
     metadata_preserved: bool = False
+    evidence: dict[str, Any] | None = None
 
 
 def get_manifest_path() -> Path:
@@ -366,6 +376,44 @@ def build_image_command(
     if bool(opts.get("legacy")):
         cmd.append("--legacy")
 
+    if bool(opts.get("no_legacy")):
+        cmd.append("--no-legacy")
+
+    if bool(opts.get("force_small")):
+        cmd.append("--force-small")
+
+    if bool(opts.get("force_large")):
+        cmd.append("--force-large")
+
+    region = str(opts.get("region") or "").strip()
+    if region:
+        if not _REGION_RE.match(region):
+            raise ValueError(
+                "region must match 'x,y,w,h', 'br:auto', 'br:mx,my,w,h', or 'br:auto,w,h'."
+            )
+        cmd.extend(["--region", region])
+
+    fallback_region = str(opts.get("fallback_region") or "").strip()
+    if fallback_region:
+        if not _REGION_RE.match(fallback_region):
+            raise ValueError(
+                "fallback_region must match 'x,y,w,h', 'br:auto', 'br:mx,my,w,h', or 'br:auto,w,h'."
+            )
+        cmd.extend(["--fallback-region", fallback_region])
+
+    if bool(opts.get("snap")):
+        cmd.append("--snap")
+        if opts.get("snap_threshold") is not None and opts.get("snap_threshold") != "":
+            snap_t = _validate_float(opts["snap_threshold"], "snap_threshold", 0.0, 1.0)
+            cmd.extend(["--snap-threshold", f"{snap_t:g}"])
+
+    if opts.get("radius") is not None and opts.get("radius") != "":
+        radius = int(_validate_float(opts["radius"], "radius", 1.0, 25.0))
+        cmd.extend(["--radius", str(radius)])
+
+    if bool(opts.get("verbose")):
+        cmd.append("-v")
+
     return cmd
 
 
@@ -390,6 +438,9 @@ def build_video_command(
 
     if bool(opts.get("legacy")):
         cmd.append("--legacy")
+
+    if bool(opts.get("no_legacy")):
+        cmd.append("--no-legacy")
 
     if bool(opts.get("ml")):
         cmd.append("--ml")
@@ -452,6 +503,10 @@ def build_video_command(
     if opts.get("veo_alpha") is not None and opts.get("veo_alpha") != "":
         alpha = _validate_float(opts["veo_alpha"], "veo_alpha", 0.05, 3.0)
         cmd.extend(["--veo-alpha", f"{alpha:g}"])
+
+    if opts.get("radius") is not None and opts.get("radius") != "":
+        radius = int(_validate_float(opts["radius"], "radius", 1.0, 25.0))
+        cmd.extend(["--radius", str(radius)])
 
     return cmd
 
@@ -647,22 +702,50 @@ def _has_matched_frames(lines: list[str]) -> bool:
 
 def _read_stream_chunks(pipe: Any, on_chunk: Callable[[str], None]) -> None:
     buf = bytearray()
+    read_fn = getattr(pipe, "read1", None) or pipe.read
     while True:
-        ch = pipe.read(1)
-        if not ch:
+        chunk = read_fn(4096)
+        if not chunk:
             break
-        if ch in (b"\n", b"\r"):
-            if buf:
-                line = _strip_ansi(buf.decode("utf-8", errors="replace"))
-                buf.clear()
-                if line:
-                    on_chunk(line)
-        else:
-            buf.extend(ch)
+        normalized = chunk.replace(b"\r\n", b"\n").replace(b"\r", b"\n")
+        buf.extend(normalized)
+        while b"\n" in buf:
+            idx = buf.index(b"\n")
+            raw_line = bytes(buf[:idx])
+            del buf[: idx + 1]
+            line = _strip_ansi(raw_line.decode("utf-8", errors="replace"))
+            if line:
+                on_chunk(line)
     if buf:
         line = _strip_ansi(buf.decode("utf-8", errors="replace"))
         if line:
             on_chunk(line)
+
+
+def _extract_engine_evidence(lines: list[str]) -> dict[str, Any]:
+    """Parse confidence, region, variant, and correlation scores from engine logs."""
+    evidence: dict[str, Any] = {"raw_lines": len(lines)}
+    for ln in lines:
+        m_scores = _DETECT_SCORES_RE.search(ln)
+        if m_scores:
+            evidence["spatial_score"] = float(m_scores.group(1))
+            evidence["gradient_score"] = float(m_scores.group(2))
+            evidence["variance_score"] = float(m_scores.group(3))
+            evidence["confidence"] = float(m_scores.group(4))
+        m_rem = _REMOVING_RE.search(ln)
+        if m_rem:
+            evidence["region"] = [
+                int(m_rem.group(1)),
+                int(m_rem.group(2)),
+                int(m_rem.group(3).split("x")[0]),
+                int(m_rem.group(3).split("x")[1]),
+            ]
+            evidence["size_label"] = m_rem.group(4).strip()
+            evidence["profile_variant"] = m_rem.group(5).strip()
+        m_pct = _CONF_PCT_RE.search(ln)
+        if m_pct and "confidence" not in evidence:
+            evidence["confidence"] = int(m_pct.group(1)) / 100.0
+    return evidence
 
 
 def _invoke_binary_once(
@@ -670,7 +753,12 @@ def _invoke_binary_once(
     cwd: Path,
     timeout_s: int,
     on_log: LogCallback | None = None,
+    cancel_event: threading.Event | None = None,
+    on_process: Callable[[subprocess.Popen[bytes] | None], None] | None = None,
 ) -> tuple[int, list[str]]:
+    if cancel_event and cancel_event.is_set():
+        return (-2, ["Job cancelled before execution."])
+
     lines: list[str] = []
     proc = subprocess.Popen(
         cmd,
@@ -679,6 +767,8 @@ def _invoke_binary_once(
         shell=False,
         cwd=str(cwd),
     )
+    if on_process:
+        on_process(proc)
 
     def _handle_line(line: str) -> None:
         lines.append(line)
@@ -703,6 +793,12 @@ def _invoke_binary_once(
         proc.kill()
         proc.wait()
         return (-1, [f"Engine timed out after {timeout_s} seconds."])
+    finally:
+        if on_process:
+            on_process(None)
+
+    if cancel_event and cancel_event.is_set():
+        return (-2, ["Job cancelled by user."])
 
     return (exit_code, lines)
 
@@ -880,8 +976,53 @@ def run_engine(
     options: dict[str, Any] | None = None,
     paths: AppPaths | None = None,
     on_log: LogCallback | None = None,
+    cancel_event: threading.Event | None = None,
+    on_process: Callable[[subprocess.Popen[bytes] | None], None] | None = None,
 ) -> EngineResult:
     resolved = paths or AppPaths.resolve()
+    opts = dict(options or {})
+    if cancel_event and cancel_event.is_set():
+        return EngineResult(status="cancelled", exit_code=-2, message="Job cancelled by user.")
+
+    # Optional independent modular image restoration path
+    # (reverse_alpha / inpaint_telea / inpaint_ns)
+    restoration_method = str(opts.get("restoration_method") or "auto").lower()
+    if media_type == "image" and restoration_method in {
+        "reverse_alpha",
+        "inpaint_telea",
+        "inpaint_ns",
+    }:
+        from clearframe.watermark.pipeline import restore_image_modular
+
+        status_str, det, rest = restore_image_modular(
+            input_path,
+            output_path,
+            method=restoration_method,
+            threshold=float(opts.get("threshold") or 0.25),
+            region=str(opts.get("region") or ""),
+            force=bool(opts.get("force")),
+            radius=int(opts.get("radius") or 8),
+            on_log=on_log,
+        )
+        ev_dict: dict[str, Any] = {"detection": det.to_dict()}
+        if rest is not None:
+            ev_dict["restoration"] = rest.to_dict()
+        if status_str == "completed" and output_path.is_file():
+            preserved = _finalize_output_metadata(input_path, output_path, media_type, opts, on_log)
+            return EngineResult(
+                status="completed",
+                exit_code=0,
+                message=f"Visible mark restored using modular {restoration_method}.",
+                metadata_preserved=preserved,
+                evidence=ev_dict,
+            )
+        return EngineResult(
+            status="skipped",
+            exit_code=1,
+            message=det.inconclusive_reason or "Watermark detection confidence below threshold.",
+            evidence=ev_dict,
+        )
+
     engine_name = "image" if media_type == "image" else "video"
     binary = get_installed_executable(engine_name, resolved)
     if binary is None:
@@ -893,22 +1034,43 @@ def run_engine(
             progress_cb=(lambda msg: on_log("info", msg, 10)) if on_log else None,
         )
 
+    if media_type == "image":
+        opts.setdefault("verbose", True)
+
+    stage_main = output_path.with_name(f"stage_{output_path.name}")
+    stage_main.unlink(missing_ok=True)
     cmd = (
-        build_image_command(binary, input_path, output_path, options)
+        build_image_command(binary, input_path, stage_main, opts)
         if media_type == "image"
-        else build_video_command(binary, input_path, output_path, options)
+        else build_video_command(binary, input_path, stage_main, opts)
     )
     timeout_s = SUBPROCESS_TIMEOUT_IMAGE if media_type == "image" else SUBPROCESS_TIMEOUT_VIDEO
 
     if on_log:
         on_log("info", f"Starting {engine_name} engine ({binary.name}).", 15)
 
-    exit_code, lines = _invoke_binary_once(cmd, output_path.parent, timeout_s, on_log=on_log)
+    exit_code, lines = _invoke_binary_once(
+        cmd,
+        output_path.parent,
+        timeout_s,
+        on_log=on_log,
+        cancel_event=cancel_event,
+        on_process=on_process,
+    )
+    if exit_code == -2:
+        stage_main.unlink(missing_ok=True)
+        return EngineResult(status="cancelled", exit_code=-2, message="Job cancelled by user.")
     if exit_code == -1:
+        stage_main.unlink(missing_ok=True)
         return EngineResult(status="failed", exit_code=-1, message=lines[-1])
 
-    if exit_code == 1 and media_type == "video" and _is_auto_video_mode(options):
-        base_opts = dict(options or {})
+    if exit_code == 0 and stage_main.is_file() and stage_main.stat().st_size > 0:
+        stage_main.replace(output_path)
+    else:
+        stage_main.unlink(missing_ok=True)
+
+    if exit_code == 1 and media_type == "video" and _is_auto_video_mode(opts):
+        base_opts = dict(opts)
         fallback_passes: list[tuple[str, dict[str, Any], bool]] = []
         temporal_region = detect_video_diamond_region(input_path)
         if temporal_region:
@@ -950,14 +1112,28 @@ def run_engine(
             ]
         )
         for label, pass_opts, require_matched in fallback_passes:
+            if cancel_event and cancel_event.is_set():
+                return EngineResult(
+                    status="cancelled", exit_code=-2, message="Job cancelled by user."
+                )
             if on_log:
                 on_log("info", label, None)
-            stage_out = output_path.parent / f".fallback_{output_path.name}"
+            stage_out = output_path.with_name(f"fallback_{output_path.name}")
             stage_out.unlink(missing_ok=True)
             pass_cmd = build_video_command(binary, input_path, stage_out, pass_opts)
             p_code, p_lines = _invoke_binary_once(
-                pass_cmd, output_path.parent, timeout_s, on_log=on_log
+                pass_cmd,
+                output_path.parent,
+                timeout_s,
+                on_log=on_log,
+                cancel_event=cancel_event,
+                on_process=on_process,
             )
+            if p_code == -2:
+                stage_out.unlink(missing_ok=True)
+                return EngineResult(
+                    status="cancelled", exit_code=-2, message="Job cancelled by user."
+                )
             if (
                 p_code == 0
                 and stage_out.is_file()
@@ -970,34 +1146,60 @@ def run_engine(
                 break
             stage_out.unlink(missing_ok=True)
 
+    evidence = _extract_engine_evidence(lines)
     if exit_code == 0 and output_path.is_file() and output_path.stat().st_size > 0:
-        preserved = _preserve_metadata(input_path, output_path, media_type)
-        if on_log and preserved:
-            on_log("info", "Preserved source EXIF/XMP metadata on output.", 97)
-        custom_meta = (options or {}).get("metadata") if isinstance(options, dict) else None
-        if (
-            isinstance(custom_meta, dict)
-            and any(str(v or "").strip() for v in custom_meta.values())
-            and apply_custom_metadata(output_path, media_type, custom_meta)
-        ):
-            preserved = True
-            if on_log:
-                on_log("info", "Applied custom user metadata fields to output.", 99)
+        preserved = _finalize_output_metadata(input_path, output_path, media_type, opts, on_log)
         return EngineResult(
             status="completed",
             exit_code=0,
             message="Visible watermark removed successfully.",
             metadata_preserved=preserved,
+            evidence=evidence,
         )
 
     if exit_code == 1:
         skip_line = next((ln for ln in lines if "[SKIP]" in ln), "No visible watermark detected.")
-        if media_type == "video" and _is_auto_video_mode(options):
+        if media_type == "video" and _is_auto_video_mode(opts):
             skip_line = (
                 f"{skip_line} Try selecting 'Veo text (legacy)' or 'Custom corner (Snap)' "
                 "in Watermark type if the video has an older Veo or non-standard mark."
             )
-        return EngineResult(status="skipped", exit_code=1, message=skip_line)
+        return EngineResult(
+            status="skipped",
+            exit_code=1,
+            message=skip_line,
+            evidence=evidence,
+        )
 
     tail = lines[-1] if lines else f"Engine exited with code {exit_code}."
-    return EngineResult(status="failed", exit_code=exit_code, message=tail)
+    return EngineResult(status="failed", exit_code=exit_code, message=tail, evidence=evidence)
+
+
+def _finalize_output_metadata(
+    input_path: Path,
+    output_path: Path,
+    media_type: str,
+    opts: dict[str, Any],
+    on_log: LogCallback | None,
+) -> bool:
+    preserved = _preserve_metadata(input_path, output_path, media_type)
+    if on_log and preserved:
+        on_log("info", "Preserved source EXIF/XMP metadata on output.", 97)
+    custom_meta = opts.get("metadata")
+    if (
+        isinstance(custom_meta, dict)
+        and any(str(v or "").strip() for v in custom_meta.values())
+        and apply_custom_metadata(output_path, media_type, custom_meta)
+    ):
+        preserved = True
+        if on_log:
+            on_log("info", "Applied custom user metadata fields to output.", 99)
+    privacy = opts.get("privacy")
+    if isinstance(privacy, dict) and any(bool(v) for v in privacy.values()):
+        from clearframe.metadata import strip_selective_metadata
+
+        res = strip_selective_metadata(output_path, media_type, privacy)
+        if res.get("changed") and on_log:
+            cats = ", ".join(res.get("removed_categories") or [])
+            on_log("info", f"Applied privacy metadata cleanup ({cats}).", 99)
+    return preserved

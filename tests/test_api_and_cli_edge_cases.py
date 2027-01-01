@@ -84,8 +84,14 @@ def test_api_error_cases_404_400_409_500_and_empty_queue(
         }
 
         # Static assets & SPA fallback & unknown API 404
-        assert client.get("/static/app.css").status_code == 200
-        assert client.get("/static/app.js").status_code == 200
+        import re
+
+        index_html = client.get("/")
+        assert index_html.status_code == 200
+        assert "GeminiClearFrame" in index_html.text
+        for asset_path in re.findall(r'(?:src|href)="(/assets/[^"]+)"', index_html.text):
+            assert client.get(asset_path).status_code == 200
+        assert client.get("/logo.png").status_code == 200
         assert client.get("/static/logo.png").status_code == 200
         assert client.get("/workspace").status_code == 200
         assert client.get("/api/nonexistent").status_code == 404

@@ -5,12 +5,37 @@ build-backend = "hatchling.build"
 [project]
 name = "geminiclearframe"
 version = "0.1.0"
-description = "GeminiClearFrame — Local offline dashboard and CLI for removing visible Gemini and Veo watermarks"
+description = "GeminiClearFrame — Local offline-first media studio and CLI for visible watermark restoration, 4K scaling, pixel enhancement, and AI provenance inspection"
 readme = "README.md"
 requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [
   { name = "Muhammed Shareef M" },
+]
+keywords = [
+  "media-studio",
+  "watermark-removal",
+  "opencv",
+  "ffmpeg",
+  "fastapi",
+  "c2pa",
+  "exif",
+  "local-first",
+]
+classifiers = [
+  "Development Status :: 4 - Beta",
+  "Environment :: Web Environment",
+  "Intended Audience :: End Users/Desktop",
+  "Intended Audience :: Developers",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: MacOS",
+  "Operating System :: Microsoft :: Windows",
+  "Operating System :: POSIX :: Linux",
+  "Programming Language :: Python :: 3.11",
+  "Programming Language :: Python :: 3.12",
+  "Programming Language :: Python :: 3.13",
+  "Topic :: Multimedia :: Graphics",
+  "Topic :: Multimedia :: Video",
 ]
 urls = { Homepage = "https://shareefmottath.tech", Repository = "https://github.com/shareefmx/GeminiClearFrame" }
 dependencies = [
@@ -38,7 +63,7 @@ clearframe = "clearframe.cli:main"
 packages = ["clearframe"]
 
 [tool.hatch.build.targets.wheel.include]
-"clearframe/web/*" = "clearframe/web"
+"clearframe/web/**" = "clearframe/web"
 
 [tool.hatch.build.targets.wheel.force-include]
 "engines.json" = "clearframe/engines.json"

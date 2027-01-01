@@ -24,9 +24,14 @@ DEFAULT_EDIT_OPTIONS: dict[str, object] = {
     "contrast": 1.0,
     "brightness": 1.0,
     "saturation": 1.0,
+    "exposure": 0.0,
     "denoise": "off",
     "auto_tone": False,
     "aspect_ratio": "original",
+    "crop_x": None,
+    "crop_y": None,
+    "crop_w": None,
+    "crop_h": None,
     "rotate": 0,
     "flip_h": False,
     "flip_v": False,
@@ -34,6 +39,25 @@ DEFAULT_EDIT_OPTIONS: dict[str, object] = {
     "trim_end": None,
     "speed": 1.0,
     "output_format": "original",
+    "video_codec": "auto",
+    "preserve_audio": True,
+    "image_quality": 94,
+    "video_crf": 18,
+    "video_preset": "medium",
+}
+
+DEFAULT_APP_SETTINGS: dict[str, object] = {
+    "theme": "dark",
+    "default_resolution": "original",
+    "default_output_format": "original",
+    "output_folder": "",
+    "image_quality": 94,
+    "video_crf": 18,
+    "ffmpeg_preset": "medium",
+    "image_concurrency": IMAGE_WORKERS,
+    "preserve_c2pa": True,
+    "strip_gps_by_default": False,
+    "auto_clean_temp": True,
 }
 
 DEFAULT_SETTINGS: dict[str, object] = {
@@ -44,10 +68,20 @@ DEFAULT_SETTINGS: dict[str, object] = {
         "threshold": 0.25,
         "force": False,
         "legacy": False,
+        "no_legacy": False,
+        "force_small": False,
+        "force_large": False,
+        "region": "",
+        "fallback_region": "",
+        "snap": False,
+        "snap_threshold": None,
+        "radius": None,
+        "restoration_method": "auto",
     },
     "video": {
         "mark": "auto",
         "legacy": False,
+        "no_legacy": False,
         "ml": False,
         "cpu": False,
         "denoise": None,
@@ -62,8 +96,10 @@ DEFAULT_SETTINGS: dict[str, object] = {
         "force": False,
         "auto_fallback": True,
         "veo_alpha": None,
+        "radius": None,
     },
     "edit": dict(DEFAULT_EDIT_OPTIONS),
+    "app": dict(DEFAULT_APP_SETTINGS),
 }
 
 
@@ -90,21 +126,51 @@ class AppPaths:
     data_dir: Path
     engines_dir: Path
     jobs_dir: Path
+    staged_dir: Path
+    exports_dir: Path
     db_path: Path
     settings_path: Path
     pid_path: Path
+
+    def __init__(
+        self,
+        data_dir: Path,
+        engines_dir: Path,
+        jobs_dir: Path,
+        db_path: Path,
+        settings_path: Path,
+        pid_path: Path,
+        staged_dir: Path | None = None,
+        exports_dir: Path | None = None,
+    ) -> None:
+        resolved_staged = staged_dir or (data_dir / "staged")
+        resolved_exports = exports_dir or (data_dir / "exports")
+        resolved_staged.mkdir(parents=True, exist_ok=True)
+        resolved_exports.mkdir(parents=True, exist_ok=True)
+        object.__setattr__(self, "data_dir", data_dir)
+        object.__setattr__(self, "engines_dir", engines_dir)
+        object.__setattr__(self, "jobs_dir", jobs_dir)
+        object.__setattr__(self, "staged_dir", resolved_staged)
+        object.__setattr__(self, "exports_dir", resolved_exports)
+        object.__setattr__(self, "db_path", db_path)
+        object.__setattr__(self, "settings_path", settings_path)
+        object.__setattr__(self, "pid_path", pid_path)
 
     @classmethod
     def resolve(cls) -> AppPaths:
         root = get_data_dir()
         engines = root / "engines"
         jobs = root / "jobs"
-        engines.mkdir(parents=True, exist_ok=True)
-        jobs.mkdir(parents=True, exist_ok=True)
+        staged = root / "staged"
+        exports = root / "exports"
+        for d in (engines, jobs, staged, exports):
+            d.mkdir(parents=True, exist_ok=True)
         return cls(
             data_dir=root,
             engines_dir=engines,
             jobs_dir=jobs,
+            staged_dir=staged,
+            exports_dir=exports,
             db_path=root / "geminiclearframe.db",
             settings_path=root / "settings.json",
             pid_path=root / "server.json",
@@ -118,7 +184,7 @@ def load_settings(paths: AppPaths | None = None) -> dict[str, object]:
         try:
             saved = json.loads(resolved.settings_path.read_text(encoding="utf-8"))
             if isinstance(saved, dict):
-                for section in ("image", "video", "edit"):
+                for section in ("image", "video", "edit", "app"):
                     if isinstance(saved.get(section), dict):
                         merged[section].update(saved[section])
         except (OSError, json.JSONDecodeError):
@@ -129,8 +195,10 @@ def load_settings(paths: AppPaths | None = None) -> dict[str, object]:
 def save_settings(payload: dict[str, object], paths: AppPaths | None = None) -> dict[str, object]:
     resolved = paths or AppPaths.resolve()
     current = load_settings(resolved)
-    for section in ("image", "video", "edit"):
+    for section in ("image", "video", "edit", "app"):
         if isinstance(payload.get(section), dict):
             current[section].update(payload[section])
-    resolved.settings_path.write_text(json.dumps(current, indent=2), encoding="utf-8")
+    tmp_path = resolved.settings_path.with_suffix(".tmp")
+    tmp_path.write_text(json.dumps(current, indent=2), encoding="utf-8")
+    tmp_path.replace(resolved.settings_path)
     return current

@@ -6,10 +6,12 @@ import os
 import shutil
 import signal
 import socket
+import sqlite3
 import sys
 import threading
 import time
 import webbrowser
+from pathlib import Path
 
 import httpx
 import uvicorn
@@ -39,6 +41,16 @@ def find_free_port(preferred: int = DEFAULT_PORT, host: str = "127.0.0.1") -> in
     raise RuntimeError(f"No free port available in range {preferred}-{preferred + 49}.")
 
 
+def _is_pid_alive(pid: int) -> bool:
+    if pid <= 0:
+        return False
+    try:
+        os.kill(pid, 0)
+        return True
+    except OSError:
+        return False
+
+
 def _read_running_server(paths: AppPaths) -> tuple[int, int] | None:
     """Return (pid, port) if a recorded GeminiClearFrame server process is alive and healthy."""
     if not paths.pid_path.is_file():
@@ -51,9 +63,7 @@ def _read_running_server(paths: AppPaths) -> tuple[int, int] | None:
         paths.pid_path.unlink(missing_ok=True)
         return None
 
-    try:
-        os.kill(pid, 0)
-    except OSError:
+    if not _is_pid_alive(pid):
         paths.pid_path.unlink(missing_ok=True)
         return None
 
@@ -68,7 +78,9 @@ def _read_running_server(paths: AppPaths) -> tuple[int, int] | None:
 
 def _write_server_state(paths: AppPaths, port: int) -> None:
     payload = {"pid": os.getpid(), "port": port, "host": "127.0.0.1"}
-    paths.pid_path.write_text(json.dumps(payload), encoding="utf-8")
+    tmp_path = paths.pid_path.with_suffix(".tmp")
+    tmp_path.write_text(json.dumps(payload), encoding="utf-8")
+    tmp_path.replace(paths.pid_path)
 
 
 def _clear_server_state(paths: AppPaths) -> None:
@@ -112,6 +124,12 @@ def cmd_doctor() -> int:
         print(f"  Writable  : NO ({exc})")
         ok = False
 
+    try:
+        free_gb = shutil.disk_usage(paths.data_dir).free / (1024**3)
+        print(f"  Disk free : {free_gb:.2f} GB")
+    except OSError:
+        print("  Disk free : unknown")
+
     engines = get_engines_status(paths)
     for name, info in engines.items():
         state = "installed" if info.get("installed") else "missing"
@@ -123,11 +141,16 @@ def cmd_doctor() -> int:
     exiftool = shutil.which("exiftool")
     tools = get_media_tools_status()
     ffmpeg_status = tools["ffmpeg"]["path"] or "not found (required for video edit/upscale)"
+    ffprobe_status = tools["ffprobe"]["path"] or "not found (optional video probe)"
     cv_ver = (tools.get("opencv") or {}).get("version") or "unavailable"
+    web_index = Path(__file__).resolve().parent / "web" / "index.html"
     print(f"  Pillow    : {tools['pillow']['version']} (image clarity & 1K-4K scaling)")
-    print(f"  OpenCV    : {cv_ver} (LAB CLAHE & bilateral pixel enhancement)")
+    print(f"  OpenCV    : {cv_ver} (LAB CLAHE, bilateral denoise & modular inpaint)")
     print(f"  FFmpeg    : {ffmpeg_status}")
-    print(f"  ExifTool  : {exiftool or 'not found (pure-Python JPEG EXIF preservation active)'}")
+    print(f"  FFprobe   : {ffprobe_status}")
+    print(f"  ExifTool  : {exiftool or 'not found (pure-Python JPEG/PNG/C2PA scanner active)'}")
+    print(f"  SQLite    : {sqlite3.sqlite_version}")
+    print(f"  Web UI    : {'ready' if web_index.is_file() else 'missing build'}")
     print(f"  Port {DEFAULT_PORT} : {'free' if _is_port_free(DEFAULT_PORT) else 'in use'}")
     if not ok:
         print("\nRun `geminiclearframe setup` to install/repair engines.")
@@ -143,9 +166,32 @@ def cmd_stop() -> int:
     try:
         data = json.loads(paths.pid_path.read_text(encoding="utf-8"))
         pid = int(data["pid"])
+        port = int(data["port"])
     except (OSError, KeyError, ValueError, json.JSONDecodeError):
         paths.pid_path.unlink(missing_ok=True)
         print(f"[{__app_name__}] Cleared stale server state.")
+        return 0
+
+    if not _is_pid_alive(pid):
+        paths.pid_path.unlink(missing_ok=True)
+        print(f"[{__app_name__}] Server process {pid} already exited.")
+        return 0
+
+    # Verify PID actually owns a healthy GeminiClearFrame instance before signalling
+    verified_owner = False
+    try:
+        resp = httpx.get(f"http://127.0.0.1:{port}/api/health", timeout=1.0)
+        if resp.status_code == 200 and resp.json().get("app") == __app_name__:
+            verified_owner = True
+    except (httpx.HTTPError, ValueError):
+        verified_owner = False
+
+    if not verified_owner:
+        paths.pid_path.unlink(missing_ok=True)
+        print(
+            f"[{__app_name__}] Server on port {port} is not responding as {__app_name__}; "
+            "cleared stale server state."
+        )
         return 0
 
     try:
@@ -159,13 +205,11 @@ def cmd_stop() -> int:
         return 1
 
     for _ in range(30):
-        try:
-            os.kill(pid, 0)
-            time.sleep(0.15)
-        except ProcessLookupError:
+        if not _is_pid_alive(pid):
             paths.pid_path.unlink(missing_ok=True)
             print(f"[{__app_name__}] Stopped {__app_name__} server (PID {pid}).")
             return 0
+        time.sleep(0.15)
 
     print(f"[{__app_name__}] Sent SIGTERM to PID {pid}.")
     return 0
